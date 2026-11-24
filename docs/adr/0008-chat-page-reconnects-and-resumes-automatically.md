@@ -1,0 +1,78 @@
+<!-- adr template version: "adr-madr 3.12.0" -->
+<!-- kept in deliberate homage to MADR — Markdown Architectural Decision Records, the lineage this template family descends from. This is the simple-decisions form: use it when a decision needs recording, not discussion. The deliberation-native form is adr.md. Mint with `just adr "<title>" madr`. (Ruling: QST-MADR-FATE, 2026-08-13 — "keeping the template, acknowledging it, is good form.") -->
+<!-- A question is legal here: when a simple decision still carries ONE open question, add a `### QST-<ID>: …` heading with its own `- Status:` line (under an "Open question" section if you like) — parsers and the ADR Manager read it identically in both molds (field-proven: a founding seat's MADR question was answered through the extension within the hour). Two or more questions sharing an answering slot → that is adr.md's job, and the question-tours skill's. -->
+
+# The Chat Page Reconnects and Resumes Automatically
+
+* Status: proposed
+* Deciders: Saddler 5.5 (claude-opus-5-5) proposes; 3XIA00 decides QST-RESUME-SCOPE
+* Date: 2026-11-24
+
+**TL;DR**: When the chat connection drops (server restart or sleep, frozen background tab, laptop sleep, network change), the page reconnects by itself with backoff and **resumes as the same participant**, fetching anything it missed, instead of showing "Disconnected. Reload the page to rejoin."
+
+Technical Story: 3XIA00 (chat, 2026-11-24): leaving the deployed room open and unattended for "definitely longer than 10 minutes" ended in "Disconnected" plus a reload reminder above the input box, with the agent running but idle. Not seen on localhost (M1).
+
+## Context and Problem Statement
+
+M1 (ADR-0004) treated a dropped connection as the end: show "Disconnected", ask for a reload. That was fine on localhost, where connections never drop. In production they do.
+
+**Diagnosis, 2026-11-24**: a probe (`scripts/ephemeral/2026-11-24-ws-idle-probe.mjs`) held a silent WebSocket to the Render server for **20 minutes without being cut**. That **falsifies** the first hypothesis (Render's proxy closes idle connections), so a heartbeat alone would not fix this. The remaining causes are **server restart/sleep** (Render "might restart a Free web service at any time") and **browser-side drops** (Chrome freezing or discarding background tabs, laptop sleep, Wi-Fi changes). These can't be prevented from our side, only recovered from.
+
+A naive reconnect (open a new socket, send `join` again) would add a **second participant** with the same name, and the friend's earlier messages would stop showing as "mine". So reconnecting needs **resume**: the page must come back as the participant it already is.
+
+## Decision Drivers
+
+* Recover from every cause above, not just one.
+* No duplicate participants, and history and "mine" stay correct across a reconnect.
+* No messages lost while disconnected.
+* Resuming must not let one visitor take over another's identity.
+
+## Considered Options
+
+* **Heartbeat only** (server pings every ~30 s): ruled out by the probe; it fixes none of the remaining causes.
+* **Reconnect + new join**: simplest, but creates duplicate participants.
+* **Reconnect + resume** ✔
+
+## Decision Outcome
+
+Chosen: **reconnect + resume**:
+
+* **Protocol**: `join` gains an optional `participantId`. If it names an existing **human** participant **in that same room**, the server reuses it (no new row), which is the same idea the agent already uses for re-joining (ADR-0005). Otherwise `join` behaves as before. Participant ids are random UUIDs, as unguessable as room links, so knowing one already implies being that visitor.
+* **Page**: remembers its participant id (scope: QST-RESUME-SCOPE). When the socket closes unexpectedly, it shows "Reconnecting…" (not "Reload"), retries with backoff (1 s, 2 s, 4 s… up to 30 s, plus "Waking up the server…" when slow), and re-sends `join` with the remembered id. The `joined` reply carries the full recent history, which replaces the page's list, so anything missed while disconnected appears.
+* **Also on**: the browser's `online` event (network back) and the tab becoming visible again (`visibilitychange`), so a frozen tab reconnects the moment someone looks at it.
+* **Tests**: a regression test for the report (the server drops every connection → the open page reconnects on its own, shows no "Reload", stays a single participant, and sees a message posted while it was disconnected). Plus a server test that a resume can't take over a participant from a *different* room.
+
+### Positive Consequences
+
+* The friend never has to reload; restarts and sleeping tabs heal themselves.
+
+### Negative Consequences
+
+* A small protocol change (`join.participantId`) that M3's agent doesn't use (it has its own MCP re-join).
+
+## Open question
+
+### QST-RESUME-SCOPE: How long should the page remember who you are in a room?
+- Status: unanswered
+- Why asking: To resume after a drop, the page must remember its participant id. Where it's stored decides what happens when your friend **closes the tab and opens the link again later**. Today they get the "Your name" prompt and become a new participant, and their earlier messages show as someone else's.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — This tab only** (`sessionStorage`): reconnects within the open tab resume; closing the tab and reopening the link asks for a name again, as today.
+- **B — This browser, per room** (`localStorage`): also survives closing the tab. Reopening the same room link skips the name prompt and continues as the same person, so earlier messages still show as "mine". A "Not you? Change name" link lets someone else on the same computer start fresh.
+- **C — No memory; resume only while the page stays open**: the id lives only in the page's memory; a reload starts over. Simplest; handles server restarts and network blips, but not a tab the browser discarded (a discarded tab *reloads* when you return to it).
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-11-24)
+
+**B — This browser, per room.** *Rationale*: Phase 1 is a friend's private 1:1 room, and the natural way to come back to it is clicking the same link again, maybe tomorrow. B makes that feel like returning to a conversation instead of joining a stranger's. It also covers the case C misses: Chrome *discarding* a long-idle background tab, which reloads the page when you click back to it, plausibly part of what you saw. A covers that too, but not "closed the tab, came back later". *Confidence*: 0.7 — because B fits the 1:1-room model well, but shared computers (a friend using a lab machine) make "remembered" slightly surprising; the "Not you?" link is the mitigation. *If wrong*: if friends often use shared computers, this flips to **A**.
+
+**ANS:** (by [name])
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+## Links
+
+* Revises M1's disconnect handling ([ADR-0004](0004-m1-project-scaffold-and-humans-only-chat.md)); deployment context [ADR-0007](0007-m4-deploy-github-pages-and-render-free-tier.md)
+* Same "re-join = same participant" idea as the agent: [ADR-0005](0005-m2-mcp-endpoint-for-agents.md)
+* Diagnosis: `scripts/ephemeral/2026-11-24-ws-idle-probe.mjs` (outcome recorded in its header)

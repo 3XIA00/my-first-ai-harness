@@ -9,6 +9,14 @@
 // close code when the connection ends (or reports it survived the whole window).
 //
 // Usage: node scripts/ephemeral/2026-11-24-ws-idle-probe.mjs <wss://host/ws> [maxMinutes=20]
+//
+// OUTCOME (2026-11-24, run against wss://my-first-ai-harness.onrender.com/ws, agent online):
+//   [0.01 min] open; now idle (sending nothing)
+//   [20.00 min] still open after 20 min of silence
+// → Hypothesis FALSIFIED: Render does not cut idle WebSockets within 20 minutes, so a
+//   heartbeat would not have fixed the report. Remaining causes are server restarts/sleep and
+//   browser-side drops (background-tab freezing, laptop sleep, network change), which a node
+//   probe can't reproduce. Decision: automatic reconnect + resume in the page (ADR-0008).
 import WebSocket from "ws";
 
 const url = process.argv[2];

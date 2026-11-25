@@ -53,7 +53,7 @@ Chosen: **reconnect + resume**:
 ## Open question
 
 ### QST-RESUME-SCOPE: How long should the page remember who you are in a room?
-- Status: unanswered
+- Status: deferred — 3XIA00 (2026-11-24) left a room idle ~30 min with no disconnect, consistent with the probe; the drop looks occasional, so the fix waits for the next occurrence, which 3XIA00 will report. Revisit then.
 - Why asking: To resume after a drop, the page must remember its participant id. Where it's stored decides what happens when your friend **closes the tab and opens the link again later**. Today they get the "Your name" prompt and become a new participant, and their earlier messages show as someone else's.
 - Need: pick a letter (or override — any shape answers)
 
@@ -70,6 +70,15 @@ Options:
 [Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
 
 ---
+
+## Observation log
+
+* **2026-11-24, first report**: deployed room left unattended "definitely longer than 10 minutes", agent running but idle → "Disconnected". Time and cause not recorded.
+* **2026-11-24, second try**: room left ~30 min without sending anything → **no** disconnect. Together with the probe (20 min idle, no cut), idle time alone is not the trigger. Status stays *proposed*; the fix is built when it recurs.
+* **Next time, capture** (to tell the causes apart):
+  1. **The agent's terminal**: `connection lost; reconnecting` near that time means the *server* restarted or slept.
+  2. **Render dashboard → the service → Events / Logs**: a deploy, restart, or "service spun down" entry with a timestamp.
+  3. **The browser**: was the tab in the background, did the laptop sleep, did Wi-Fi change? Any of these, with nothing in 1 or 2, means a browser-side drop.
 
 ## Links
 

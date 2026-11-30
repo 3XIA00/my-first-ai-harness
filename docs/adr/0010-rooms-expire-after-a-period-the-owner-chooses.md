@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Rooms Expire After a Period the Owner Chooses
 
 - **Date**: 2026-11-30
-- **Iteration**: 1
+- **Iteration**: 2
 - **Status**: Draft
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -76,7 +76,7 @@ A. Your explaination makes sense.
 ---
 
 ### QST-EXPIRY-DEFAULT: What should the setting be until you change it?
-- Status: unanswered
+- Status: answered — B: 30 days by default, switchable to Never. The "who can switch" part of the answer is split out to QST-EXPIRY-WHO.
 - Status note (2026-11-30): 3XIA00 asked to discuss first, starting with "where are the rooms that have been created?". The inventory below was added to answer that.
 - Why asking: The setting needs a starting value. Whatever is chosen also applies **retroactively** on the first cleanup: every existing room already past the limit is deleted at once, including the rooms from your earlier tests and friends' chats.
 - **Where the rooms are today** (counted 2026-11-30 by `scripts/ephemeral/2026-11-30-room-inventory.ts`; counts only, no links or text):
@@ -98,6 +98,25 @@ Options:
 
 **A — Never, then choose on the page.** *Rationale*: Deleting people's conversations is irreversible, so the first deletion should be a deliberate click, not a side effect of a deploy. With A, nothing disappears until you choose a value on `#/admin`. At that moment you'll see the room count, so you know what the first cleanup will remove. 30 days is a sensible value to pick then. *Confidence*: 0.75 — because "irreversible actions shouldn't happen by default" is a solid rule, but you may simply want 30 days from day one. *If wrong*: if you'd rather have it working without another visit to the admin page, this flips to **B**.
 
+**ANS:** (by 3XIA00)
+B, we set default to 30 days. If user think needs longer time, they can switch to never.
+
+---
+
+### QST-EXPIRY-WHO: Who can switch a room's expiry to "Never": you, or the people in the room?
+- Status: unanswered
+- Why asking: QST-EXPIRY-DEFAULT's answer says *"If user think needs longer time, they can switch to never."* "User" can mean two different features. Split out so the answer above stays a clean answer.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Only you (one site-wide setting)**: the expiry setting lives on your `#/admin` page; you can set it to Never for the whole site. Visitors can't change anything. That's the design as written.
+- **B — People in the room (per room)**: each room gets a "Keep this room" option that anyone in it can turn on, and that room then never expires. The site-wide 30 days applies to all other rooms.
+- **C — Both**: your site-wide setting, plus the per-room "Keep this room" option for visitors.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-11-30)
+
+**A — Only you.** *Rationale*: Rooms have no owner or login: anyone with the link is equally "in" the room. So a per-room "Keep" would let any visitor, including someone the link was forwarded to, pin any room forever, quietly undoing the privacy reason for expiry. A also needs no new UI for visitors. If a friend wants their chat kept, they can ask you. *Confidence*: 0.7 — because A matches the no-accounts phase-1 model, but I may have misread what you meant by "user". *If wrong*: if you meant that friends should be able to keep their own chats themselves, this flips to **B**. Per-room keeping is a small feature (one flag per room and a button), and its forwarded-link weakness is acceptable for a toy.
+
 **ANS:** (by [name])
 [Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
 
@@ -105,7 +124,12 @@ Options:
 
 ## Decision
 
-Pending the two questions.
+**Decided (3XIA00, 2026-11-30)**:
+- **Clock** (QST-EXPIRY-BASIS A): a room expires after N days **without messages**.
+- **Default** (QST-EXPIRY-DEFAULT B): **30 days**, switchable (Never / 1 / 7 / 30 / 90). Per the inventory, nothing on the live site is deleted on the first run.
+- **Design addition** (Saddler, prompted by 3XIA00's follow-up "How do we clean the expired rooms?"): a **"Clean up now"** button on `#/admin`, next to the setting, which runs the same cleanup immediately and reports how many rooms it deleted. So you can see it working without waiting a day.
+
+Pending: QST-EXPIRY-WHO.
 
 ---
 
@@ -116,6 +140,12 @@ Pending the two questions.
 - Contributors: 3XIA00 (question, idea), Saddler 5.5 (current-behavior check, design, two questions)
 - Changes: initial draft
 - Outcome: Draft
+
+### Iteration 2 (2026-11-30)
+- Trigger: 3XIA00 answered both questions (A; B = 30 days) and asked how expired rooms get cleaned
+- Contributors: 3XIA00 (answers, follow-up), Saddler 5.5 (room inventory and storage measurement, cleanup cadence revised hourly → daily, new QST-EXPIRY-WHO, "Clean up now" button)
+- Changes: Decision mostly filled. QST-EXPIRY-DEFAULT's status was "unresolved"; flipped to answered with the ambiguous "user can switch to never" split into QST-EXPIRY-WHO.
+- Outcome: stays Draft; one question open
 
 ---
 

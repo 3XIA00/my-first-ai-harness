@@ -14,6 +14,8 @@ import type pg from "pg";
 import { WebSocketServer, type WebSocket } from "ws";
 import type {
   AdminSettingsResponse,
+  CleanupResponse,
+  RoomExpiry,
   ChatMessage,
   ClientEvent,
   CreateRoomResponse,
@@ -24,7 +26,7 @@ import type {
 import { DemoAgent, type DemoAgentOptions } from "./demo-agent.ts";
 import { McpEndpoint, type AgentConfig } from "./mcp.ts";
 import { RoomError, RoomService } from "./rooms.ts";
-import { SettingsStore, type DemoSettings } from "./settings.ts";
+import { SettingsStore, type OwnerSettings } from "./settings.ts";
 
 export interface RoomServer {
   server: Server;
@@ -33,8 +35,12 @@ export interface RoomServer {
   demo: DemoAgent | undefined;
   /** Resolves once the owner's switches are loaded from the database. */
   ready: Promise<void>;
+  /** Delete expired rooms now, per the current setting (ADR-0010). Returns rooms deleted. */
+  cleanup(): Promise<number>;
   close(): Promise<void>;
 }
+
+export const CLEANUP_EVERY_MS = 24 * 60 * 60_000; // daily (ADR-0010: Neon compute budget)
 
 export interface RoomServerOptions {
   /** The (phase 1: single) agent allowed to connect over MCP. Without it, /mcp is disabled. */
@@ -50,6 +56,12 @@ export interface RoomServerOptions {
   adminToken?: string;
   /** Keeps this server's switches separate from others sharing the database (tests). */
   settingsScope?: string;
+  /**
+   * Run the room-expiry cleanup on startup and daily (ADR-0010). The production entry point
+   * turns it on; tests call cleanup() explicitly instead, so one test file's server can't
+   * delete another file's deliberately aged rooms mid-test.
+   */
+  autoCleanup?: boolean;
 }
 
 export const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5173"];
@@ -60,6 +72,7 @@ interface Context {
   demo: DemoAgent | undefined;
   allowed: Set<string>;
   adminToken: string | undefined;
+  cleanup: () => Promise<number>;
 }
 
 export function createRoomServer(pool: pg.Pool, options: RoomServerOptions = {}): RoomServer {
@@ -68,13 +81,33 @@ export function createRoomServer(pool: pg.Pool, options: RoomServerOptions = {})
   const settings = new SettingsStore(pool, options.settingsScope);
   const demo = options.demo ? new DemoAgent(rooms, settings, options.demo) : undefined;
   demo?.start();
+  const cleanup = async () => {
+    const days = settings.get().roomExpiryDays;
+    return days == null ? 0 : rooms.deleteExpiredRooms(days);
+  };
   const ctx: Context = {
     rooms,
     settings,
     demo,
     allowed: new Set(options.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS),
     adminToken: options.adminToken,
+    cleanup,
   };
+  const ready = settings.load().then(async () => {
+    if (!options.autoCleanup) return;
+    // Before the server answers anything, so a visitor never reaches a room that should be
+    // gone (ADR-0010 Explicitation 4).
+    const deleted = await cleanup();
+    if (deleted) console.log(`room expiry: deleted ${deleted} room(s) on startup`);
+  });
+  const cleanupTimer = options.autoCleanup
+    ? setInterval(() => {
+        cleanup()
+          .then((n) => n && console.log(`room expiry: deleted ${n} room(s)`))
+          .catch((err) => console.error("room expiry cleanup failed:", err));
+      }, CLEANUP_EVERY_MS)
+    : undefined;
+  cleanupTimer?.unref();
   const allowed = ctx.allowed;
   const server = createServer((req, res) => {
     const handler = req.url?.split("?")[0] === "/mcp" ? mcp.handle(req, res) : handleHttp(ctx, req, res);
@@ -91,15 +124,17 @@ export function createRoomServer(pool: pg.Pool, options: RoomServerOptions = {})
     path: "/ws",
     verifyClient: ({ origin }: { origin?: string }) => !origin || allowed.has(origin),
   });
-  wss.on("connection", (socket) => handleSocket(rooms, socket));
+  wss.on("connection", (socket) => handleSocket(rooms, settings, socket));
 
   return {
     server,
     rooms,
     settings,
     demo,
-    ready: settings.load().then(() => undefined),
+    ready,
+    cleanup,
     close: async () => {
+      clearInterval(cleanupTimer);
       demo?.stop();
       await demo?.idle();
       await mcp.closeAll();
@@ -144,18 +179,23 @@ async function handleHttp(ctx: Context, req: IncomingMessage, res: ServerRespons
     const body: StatusResponse = { demoAgent: Boolean(ctx.demo) && ctx.settings.get().demoAgent };
     return sendJson(res, 200, body);
   }
-  if (req.url === "/api/admin/settings") return handleAdmin(ctx, req, res);
+  if (req.url === "/api/admin/settings" || req.url === "/api/admin/cleanup") return handleAdmin(ctx, req, res);
   sendJson(res, 404, { error: "Not found" });
 }
 
-/** The owner's switches (ADR-0009 QST-DEMO-SWITCH = B), behind ADMIN_TOKEN. */
+/** The owner's switches (ADR-0009 QST-DEMO-SWITCH = B, ADR-0010), behind ADMIN_TOKEN. */
 async function handleAdmin(ctx: Context, req: IncomingMessage, res: ServerResponse) {
   if (!ctx.adminToken) return sendJson(res, 503, { error: "Admin disabled: set ADMIN_TOKEN on the server." });
   if (!bearerMatches(req.headers.authorization, ctx.adminToken)) {
     return sendJson(res, 401, { error: "Wrong admin password." });
   }
+  if (req.url === "/api/admin/cleanup") {
+    if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
+    const body: CleanupResponse = { deleted: await ctx.cleanup() };
+    return sendJson(res, 200, body);
+  }
   if (req.method === "POST") {
-    let patch: Partial<DemoSettings>;
+    let patch: Partial<OwnerSettings>;
     try {
       patch = parseSettingsPatch(await readBody(req));
     } catch (err) {
@@ -171,24 +211,32 @@ async function handleAdmin(ctx: Context, req: IncomingMessage, res: ServerRespon
     repliesToday: (await ctx.demo?.repliesToday()) ?? 0,
     perDay: ctx.demo?.limits.perDay ?? 0,
     perRoomPerHour: ctx.demo?.limits.perRoomPerHour ?? 0,
+    roomCount: await ctx.rooms.countRooms(),
   };
   sendJson(res, 200, body);
 }
 
-function parseSettingsPatch(text: string): Partial<DemoSettings> {
+function parseSettingsPatch(text: string): Partial<OwnerSettings> {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     throw new Error("Body must be JSON.");
   }
-  const patch: Partial<DemoSettings> = {};
+  const patch: Partial<OwnerSettings> = {};
   const d = (data ?? {}) as Record<string, unknown>;
   for (const key of ["demoAgent", "leaveOnRealAgent"] as const) {
     if (key in d) {
       if (typeof d[key] !== "boolean") throw new Error(`${key} must be true or false.`);
       patch[key] = d[key];
     }
+  }
+  if ("roomExpiryDays" in d) {
+    const v = d.roomExpiryDays;
+    if (v !== null && !(Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 3650)) {
+      throw new Error("roomExpiryDays must be null (never) or a whole number of days from 1 to 3650.");
+    }
+    patch.roomExpiryDays = v as number | null;
   }
   return patch;
 }
@@ -214,9 +262,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 }
 
 /** One browser tab = one socket = (after `join`) one participant in one room. */
-function handleSocket(rooms: RoomService, socket: WebSocket) {
+function handleSocket(rooms: RoomService, settings: SettingsStore, socket: WebSocket) {
   let participant: Participant | null = null;
   let unsubscribe: (() => void) | null = null;
+  let unsubscribeKept: (() => void) | null = null;
+  const expiry = (keepForever: boolean): RoomExpiry => ({
+    expiryDays: settings.get().roomExpiryDays,
+    keepForever,
+  });
   // Handle this socket's events strictly in order, so a `send` that arrives right behind
   // its `join` waits for the join to finish instead of being rejected as "not joined".
   let queue: Promise<void> = Promise.resolve();
@@ -237,7 +290,10 @@ function handleSocket(rooms: RoomService, socket: WebSocket) {
     });
   });
 
-  socket.on("close", () => unsubscribe?.());
+  socket.on("close", () => {
+    unsubscribe?.();
+    unsubscribeKept?.();
+  });
 
   async function handleEvent(event: ClientEvent) {
     switch (event.type) {
@@ -252,9 +308,13 @@ function handleSocket(rooms: RoomService, socket: WebSocket) {
           if (live) send({ type: "message", message });
           else buffered.push(message);
         });
+        unsubscribeKept = rooms.onKeptChanged(joined.roomId, (keep) => {
+          if (live) send({ type: "expiry", expiry: expiry(keep) });
+        });
         const history = await rooms.history(joined.roomId);
+        const kept = await rooms.isKept(joined.roomId);
         participant = joined;
-        send({ type: "joined", participant: joined, history });
+        send({ type: "joined", participant: joined, history, expiry: expiry(kept) });
         const seen = new Set(history.map((m) => m.id));
         for (const message of buffered) {
           if (!seen.has(message.id)) send({ type: "message", message });
@@ -265,6 +325,12 @@ function handleSocket(rooms: RoomService, socket: WebSocket) {
       case "send": {
         if (!participant) throw new RoomError("Join a room before sending messages.");
         await rooms.postMessage(participant, event.body);
+        return;
+      }
+      case "setKeep": {
+        // Anyone in the room may keep it (ADR-0010 QST-EXPIRY-WHO = B).
+        if (!participant) throw new RoomError("Join a room first.");
+        await rooms.setKept(participant.roomId, event.keep);
         return;
       }
     }
@@ -285,6 +351,9 @@ function parseClientEvent(text: string): ClientEvent {
   }
   if (e?.type === "send" && typeof e.body === "string") {
     return { type: "send", body: e.body };
+  }
+  if (e?.type === "setKeep" && typeof e.keep === "boolean") {
+    return { type: "setKeep", keep: e.keep };
   }
   throw new RoomError("Unknown or malformed message.");
 }

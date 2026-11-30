@@ -42,7 +42,13 @@ const demo = openRouterKey
     }
   : undefined;
 
-const app = createRoomServer(pool, { agent, allowedOrigins, demo, adminToken: process.env.ADMIN_TOKEN });
+const app = createRoomServer(pool, {
+  agent,
+  allowedOrigins,
+  demo,
+  adminToken: process.env.ADMIN_TOKEN,
+  autoCleanup: true, // room expiry on startup + daily (ADR-0010)
+});
 await app.ready;
 app.server.listen(port, () => {
   console.log(`room server listening on port ${port} (WebSocket at /ws)`);

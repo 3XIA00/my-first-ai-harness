@@ -8,6 +8,7 @@ import type {
   ClientEvent,
   CreateRoomResponse,
   Participant,
+  RoomExpiry,
   ServerEvent,
   StatusResponse,
 } from "../shared/protocol.ts";
@@ -113,6 +114,30 @@ function NamePrompt({ onSubmit }: { onSubmit: (name: string) => void }) {
   );
 }
 
+/**
+ * Top-right expiry label (ADR-0010 QST-EXPIRY-WHO = B): shows the site-wide setting; anyone in
+ * the room can click it to keep the room forever, and click again to undo.
+ */
+function ExpiryLabel({ expiry, onToggle }: { expiry: RoomExpiry; onToggle: (keep: boolean) => void }) {
+  if (expiry.expiryDays === null) return <span className="expiry">Never expires</span>;
+  if (expiry.keepForever) {
+    return (
+      <button className="link expiry" onClick={() => onToggle(false)} title="Click to let this room expire again">
+        Never expires
+      </button>
+    );
+  }
+  return (
+    <button
+      className="link expiry"
+      onClick={() => onToggle(true)}
+      title={`Rooms are deleted after ${expiry.expiryDays} days without messages. Click to keep this room forever.`}
+    >
+      Expires in {expiry.expiryDays} days if idle
+    </button>
+  );
+}
+
 function Chat({ roomId, displayName }: { roomId: string; displayName: string }) {
   const [me, setMe] = useState<Participant | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -122,6 +147,7 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
   const bottomRef = useRef<HTMLLIElement | null>(null);
   const slow = useWakingHint(me === null && status === "Connecting…");
   const [demoOn, setDemoOn] = useState<boolean | null>(null);
+  const [expiry, setExpiry] = useState<RoomExpiry | null>(null);
 
   // Tell visitors up front if the demo agent is off, so nobody waits for a reply that won't
   // come (ADR-0009).
@@ -151,10 +177,14 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
         case "joined":
           setMe(event.participant);
           setMessages(event.history);
+          setExpiry(event.expiry);
           setStatus("");
           break;
         case "message":
           setMessages((prev) => [...prev, event.message]);
+          break;
+        case "expiry":
+          setExpiry(event.expiry);
           break;
         case "error":
           setStatus(event.error);
@@ -192,13 +222,23 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
     <main className="chat">
       <header>
         <strong>Room</strong>
-        <button
-          className="link"
-          onClick={() => navigator.clipboard?.writeText(location.href)}
-          title="Copy this room's link"
-        >
-          Copy invite link
-        </button>
+        <span className="header-actions">
+          {expiry && (
+            <ExpiryLabel
+              expiry={expiry}
+              onToggle={(keep) =>
+                socketRef.current?.send(JSON.stringify({ type: "setKeep", keep } satisfies ClientEvent))
+              }
+            />
+          )}
+          <button
+            className="link"
+            onClick={() => navigator.clipboard?.writeText(location.href)}
+            title="Copy this room's link"
+          >
+            Copy invite link
+          </button>
+        </span>
       </header>
       {demoOn === false && (
         <p className="status notice">

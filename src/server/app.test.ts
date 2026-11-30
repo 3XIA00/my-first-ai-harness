@@ -166,10 +166,10 @@ describe("room server", () => {
     client.close();
   });
 
-  it("tells a visitor with a wrong or stale link that the room doesn't exist", async () => {
+  it("tells a visitor with a wrong or expired link that the room is gone", async () => {
     const client = await TestClient.connect();
     client.send({ type: "join", roomId: "no-such-room", displayName: "Lost" });
-    expect((await client.next("error")).error).toBe("This room doesn't exist.");
+    expect((await client.next("error")).error).toBe("This room has expired or doesn't exist.");
     client.close();
   });
 });

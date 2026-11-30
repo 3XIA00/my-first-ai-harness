@@ -18,6 +18,9 @@ import {
 /** A user-facing problem (bad input, unknown room) — safe to show to the client. */
 export class RoomError extends Error {}
 
+/** Shown for a link whose room never existed or was deleted by expiry (ADR-0010). */
+export const ROOM_GONE = "This room has expired or doesn't exist.";
+
 type MessageListener = (message: ChatMessage) => void;
 
 export class RoomService {
@@ -55,7 +58,7 @@ export class RoomService {
       );
     } catch (err) {
       // 23503 = foreign_key_violation: the room id doesn't exist.
-      if ((err as { code?: string }).code === "23503") throw new RoomError("This room doesn't exist.");
+      if ((err as { code?: string }).code === "23503") throw new RoomError(ROOM_GONE);
       throw err;
     }
     return { id, roomId, kind, displayName: name };
@@ -205,6 +208,51 @@ export class RoomService {
          AND ($3::text IS NULL OR m.room_id = $3)`,
       [agentName, since, roomId],
     );
+    return rows[0]?.n ?? 0;
+  }
+
+  // ---- room expiry (ADR-0010) ----------------------------------------------------------
+
+  /** Has this room been marked "never expires" by its people? */
+  async isKept(roomId: string): Promise<boolean> {
+    const { rows } = await this.#pool.query<{ keep_forever: boolean }>(
+      "SELECT keep_forever FROM rooms WHERE id = $1",
+      [roomId],
+    );
+    return rows[0]?.keep_forever ?? false;
+  }
+
+  /** Mark or unmark a room as "never expires", and tell everyone in it. */
+  async setKept(roomId: string, keep: boolean): Promise<void> {
+    await this.#pool.query("UPDATE rooms SET keep_forever = $2 WHERE id = $1", [roomId, keep]);
+    this.#events.emit(`kept:${roomId}`, keep);
+  }
+
+  /** Subscribe to a room's "never expires" flag changing. Returns the unsubscribe function. */
+  onKeptChanged(roomId: string, listener: (keep: boolean) => void): () => void {
+    const event = `kept:${roomId}`;
+    this.#events.on(event, listener);
+    return () => this.#events.off(event, listener);
+  }
+
+  /**
+   * Delete every room with no message for `days` days (counting from creation if it never had
+   * one), except rooms marked "never expires". Participants and messages go with it (ON
+   * DELETE CASCADE). Returns how many rooms were deleted.
+   */
+  async deleteExpiredRooms(days: number): Promise<number> {
+    const { rowCount } = await this.#pool.query(
+      `DELETE FROM rooms r
+       WHERE NOT r.keep_forever
+         AND COALESCE((SELECT max(m.created_at) FROM messages m WHERE m.room_id = r.id), r.created_at)
+             < now() - make_interval(days => $1)`,
+      [days],
+    );
+    return rowCount ?? 0;
+  }
+
+  async countRooms(): Promise<number> {
+    const { rows } = await this.#pool.query<{ n: number }>("SELECT count(*)::int AS n FROM rooms");
     return rows[0]?.n ?? 0;
   }
 

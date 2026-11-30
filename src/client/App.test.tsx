@@ -2,6 +2,7 @@
 //
 // End-to-end tests of the chat page: the real React app rendered in jsdom, talking over a real
 // WebSocket to a real room server backed by the Neon dev branch (ADR-0004 QST-TEST-DB).
+import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
@@ -38,7 +39,10 @@ beforeAll(async () => {
   }
   pool = createPool(process.env.DEV_BRANCH);
   await migrate(pool);
-  app = createRoomServer(pool);
+  // Own settings scope: the expiry label must show the default (30 days), whatever the local
+  // dev server's owner settings in this database are.
+  app = createRoomServer(pool, { settingsScope: `test-${randomUUID()}` });
+  await app.ready;
   await new Promise<void>((resolve) => app.server.listen(0, resolve));
   port = (app.server.address() as AddressInfo).port;
 });
@@ -81,6 +85,22 @@ describe("chat page", () => {
     fireEvent.change(composer, { target: { value: "hello room" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
     expect(await screen.findByText("hello room", {}, { timeout: 10_000 })).toBeTruthy();
+  });
+});
+
+describe("room expiry label (ADR-0010)", () => {
+  it("shows when the room expires, and a visitor can click to keep it forever", async () => {
+    const roomId = await openRoomPage();
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Keeper" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+
+    const label = await screen.findByRole("button", { name: "Expires in 30 days if idle" }, { timeout: 10_000 });
+    await act(async () => fireEvent.click(label));
+    expect(await screen.findByRole("button", { name: "Never expires" }, { timeout: 10_000 })).toBeTruthy();
+
+    const { rows } = await pool.query("SELECT keep_forever FROM rooms WHERE id = $1", [roomId]);
+    expect(rows[0].keep_forever).toBe(true);
   });
 });
 

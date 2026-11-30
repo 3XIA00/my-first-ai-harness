@@ -32,13 +32,25 @@ export const MAX_DISPLAY_NAME_LENGTH = 40;
 
 export type ClientEvent =
   | { type: "join"; roomId: string; displayName: string }
-  | { type: "send"; body: string };
+  | { type: "send"; body: string }
+  /** Mark this room "never expires", or undo it (ADR-0010). */
+  | { type: "setKeep"; keep: boolean };
 
 // ---- server → browser -------------------------------------------------------------------
 
+/** A room's expiry state as the page shows it (ADR-0010). */
+export interface RoomExpiry {
+  /** The site-wide setting: rooms expire after this many idle days; null = never. */
+  expiryDays: number | null;
+  /** Did someone in this room choose "never expires"? */
+  keepForever: boolean;
+}
+
 export type ServerEvent =
-  | { type: "joined"; participant: Participant; history: ChatMessage[] }
+  | { type: "joined"; participant: Participant; history: ChatMessage[]; expiry: RoomExpiry }
   | { type: "message"; message: ChatMessage }
+  /** Someone in the room changed its "never expires" choice. */
+  | { type: "expiry"; expiry: RoomExpiry }
   | { type: "error"; error: string };
 
 // ---- HTTP -------------------------------------------------------------------------------
@@ -63,4 +75,12 @@ export interface AdminSettingsResponse {
   repliesToday: number;
   perDay: number;
   perRoomPerHour: number;
+  /** ADR-0010: delete rooms after this many idle days; null = never. */
+  roomExpiryDays: number | null;
+  roomCount: number;
+}
+
+/** Response of `POST /api/admin/cleanup` (ADR-0010 "Clean up now"). */
+export interface CleanupResponse {
+  deleted: number;
 }

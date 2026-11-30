@@ -2,7 +2,7 @@
 // The admin password (ADMIN_TOKEN) is remembered in this browser only; the server checks it on
 // every request, so without it the page can read and change nothing.
 import { useEffect, useState, type FormEvent } from "react";
-import type { AdminSettingsResponse } from "../shared/protocol.ts";
+import type { AdminSettingsResponse, CleanupResponse } from "../shared/protocol.ts";
 import { apiUrl } from "./config.ts";
 
 const TOKEN_KEY = "agentRooms.adminToken";
@@ -58,6 +58,27 @@ export function Admin() {
     }
   }
 
+  const [cleanupResult, setCleanupResult] = useState<string | null>(null);
+
+  async function cleanUpNow() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(apiUrl("/api/admin/cleanup"), {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const body = (await res.json()) as CleanupResponse & { error?: string };
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      setCleanupResult(`Deleted ${body.deleted} expired room${body.deleted === 1 ? "" : "s"}.`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+    await call("GET"); // refresh the room count
+  }
+
   useEffect(() => {
     if (token) void call("GET");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per password
@@ -92,6 +113,39 @@ export function Admin() {
             Demo replies today: {settings.repliesToday} / {settings.perDay} · per room: up to{" "}
             {settings.perRoomPerHour} an hour
           </p>
+          <div className="switch-row">
+            <div>
+              <strong>Delete rooms after</strong>
+              <div className="hint">
+                Days without messages (ADR-0010). Rooms marked "never expires" are kept. Rooms now:{" "}
+                {settings.roomCount}
+              </div>
+            </div>
+            <select
+              aria-label="Delete rooms after"
+              value={settings.roomExpiryDays ?? "never"}
+              disabled={busy}
+              onChange={(e) =>
+                call("POST", { roomExpiryDays: e.target.value === "never" ? null : Number(e.target.value) })
+              }
+            >
+              <option value="never">Never</option>
+              {[1, 7, 30, 90].map((d) => (
+                <option key={d} value={d}>
+                  {d} {d === 1 ? "day" : "days"}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="switch-row">
+            <div>
+              <strong>Clean up now</strong>
+              <div className="hint">{cleanupResult ?? "Runs daily on its own; this runs it right away."}</div>
+            </div>
+            <button disabled={busy || settings.roomExpiryDays === null} onClick={cleanUpNow}>
+              Clean up now
+            </button>
+          </div>
         </>
       )}
       {error && <p className="error">{error}</p>}

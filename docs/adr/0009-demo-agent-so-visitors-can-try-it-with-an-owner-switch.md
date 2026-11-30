@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Demo Agent So Visitors Can Try It, With an Owner Switch
 
 - **Date**: 2026-11-30
-- **Iteration**: 4
+- **Iteration**: 5
 - **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -213,6 +213,17 @@ A. This is a reasonable amount. I think we should notify the users about this ra
   3. **A mutation check that first "survived"**: removing the switch check at the event handler alone left the "off by default" test passing, because a second check after the model call still blocked the reply. Removing all three checks made it fail, so the test is sound and the design has defense in depth.
 - **Tests**: 7 new (switch default off, admin auth and toggle, persistence across restart, leave-on-real-agent on/off, never answers agents, per-room cap notice, defaults regression). Gate: 30/30.
 - **3XIA00's deploy steps**: add `OPENROUTER_KEY` and `ADMIN_TOKEN` to Render; set the key's monthly credit limit ($5) on OpenRouter; open `#/admin` to switch it on.
+- Outcome: stays Accepted
+
+### Iteration 5 (2026-11-30)
+- Trigger: 3XIA00 reported (screenshot `agent_resting_notification`) that a room opened while the demo agent was off kept showing "The demo agent is resting" after the switch was turned on, while `/api/status` on the live server already said `{"demoAgent":true}`.
+- Contributors: 3XIA00 (bug report), Saddler 5.5 (fix, regression test)
+- Changes:
+  - **Cause**: the room page fetched `/api/status` once on load and never again.
+  - **Fix**: the demo status now arrives with `joined`, and every owner change is pushed to open rooms over their WebSocket (`status` event; `expiry` too, so the header label follows a changed expiry setting).
+  - **Regression test** (`App.test.tsx`): the page shows "resting", the owner flips the switch on, the note disappears without a reload, and comes back when flipped off.
+  - **The test first failed for the wrong reason**: the page's `fetch("/api/status")` threw in jsdom, because Node's fetch doesn't resolve relative URLs as a browser does, so the note never appeared at all. The test now resolves relative URLs the way a browser does, and fails exactly as the screenshot shows before the fix. This is the same lesson as the vignette *The Stub That Agreed With the Bug*: a test environment that differs from the browser can hide or fake the bug under test.
+- Gate: 37/37.
 - Outcome: stays Accepted
 
 ---

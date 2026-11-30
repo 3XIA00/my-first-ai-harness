@@ -58,7 +58,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 ## Questions
 
 ### QST-EXPIRY-BASIS: What does the expiry clock count from?
-- Status: unanswered
+- Status: answered — A: last activity (a room expires after N days with no messages)
 - Why asking: "Expire after 7 days" can mean two quite different things for a room that's still being used.
 - Need: pick a letter (or override — any shape answers)
 
@@ -70,14 +70,23 @@ Options:
 
 **A — Last activity.** *Rationale*: The concern is abandoned rooms, not active ones. A cuts off only conversations nobody's having, and never deletes a room under someone who's still chatting. B's "links last a week" is tidy, but it means your friend's ongoing chat with TESTIE1 vanishes on day 8 regardless. *Confidence*: 0.8 — because "inactive for N days" is what people usually mean by expiry, and it never surprises an active user. *If wrong*: if you want links you share (say, on a resume) to stop working after a fixed time no matter what, this flips to **B**.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+A. Your explaination makes sense.
 
 ---
 
 ### QST-EXPIRY-DEFAULT: What should the setting be until you change it?
 - Status: unanswered
+- Status note (2026-11-30): 3XIA00 asked to discuss first, starting with "where are the rooms that have been created?". The inventory below was added to answer that.
 - Why asking: The setting needs a starting value. Whatever is chosen also applies **retroactively** on the first cleanup: every existing room already past the limit is deleted at once, including the rooms from your earlier tests and friends' chats.
+- **Where the rooms are today** (counted 2026-11-30 by `scripts/ephemeral/2026-11-30-room-inventory.ts`; counts only, no links or text):
+
+  | Database | Rooms | Idle since last message | Messages |
+  |---|---|---|---|
+  | **Main** (live site, via Render) | 3 | 1 active in the last day; 2 quiet 1–7 days | 5, 55, and 0 |
+  | **Dev** (local `npm run dev`, tests) | 6 | all quiet 7–30 days | 11 across 3 rooms; 3 empty |
+
+  So **no live room is older than 7 days**: none of the options would delete anything on the first cleanup today. **Settings are per database**: the live `#/admin` page governs main only; the dev leftovers would be cleaned only by setting expiry on the local admin page. The options differ only in what happens *from now on*.
 - Need: pick a letter (or override — any shape answers)
 
 Options:

@@ -34,10 +34,10 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 
 **What I understand**:
 
-1. **The motive is privacy and tidiness, not storage.** A message is a few hundred bytes, so storage won't run short at this scale. Old private 1:1 chats sitting forever behind a link are the real concern.
+1. **The motive is privacy and tidiness, not storage.** *Measured 2026-11-30* (`scripts/ephemeral/2026-11-30-storage-per-room.ts`): a typical room (≈20 messages, 4 participants) takes ≈10 KB, so Neon Free's 1 GB per project (neon.com/pricing, 2026-11-04) holds on the order of **100,000** such rooms, or ≈4,000 rooms of 500 messages. At the limit Neon blocks writes but deletes nothing. Old private 1:1 chats sitting forever behind a link are the real concern.
 2. **Expiry means deletion, including messages.** The schema already cascades (`ON DELETE CASCADE`), so deleting a room removes its participants and messages in one statement. Nothing is archived; that's the point.
 3. **It fits the switch page.** ADR-0009 built a password-protected owner page backed by the `settings` table; expiry is one more setting there.
-4. **The free server sleeps** (ADR-0007), so a cleanup can't rely on a timer that runs at night. It runs **on startup and every hour while the server is awake**; a room due for deletion while the server slept is removed at the next wake-up. A visitor never sees an expired room either way, because opening the link triggers a wake-up, and the cleanup runs before the server serves anything.
+4. **The free server sleeps** (ADR-0007), so a cleanup can't rely on a timer that runs at night. It runs **on startup and once a day while the server is awake** (revised from hourly, see Proposed design); a room due for deletion while the server slept is removed at the next wake-up. A visitor never sees an expired room either way, because opening the link triggers a wake-up, and the cleanup runs before the server serves anything.
 
 **Assumptions**:
 - Rooms where the owner's agent currently sits get no special protection. If a room has been idle that long, it's expired too, and the agent's next notification or reconnect simply finds the room gone ("This room doesn't exist").
@@ -49,7 +49,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 ## Proposed design (Saddler 5.5)
 
 - **Setting**: `roomExpiryDays` in the `settings` table, editable on `#/admin` as a choice: **Never / 1 / 7 / 30 / 90 days** (default per QST-EXPIRY-DEFAULT).
-- **Cleanup**: `DELETE FROM rooms WHERE <expired per QST-EXPIRY-BASIS>`, run on server start and hourly; the cascade removes participants and messages. The admin page shows "rooms deleted so far" and the current room count.
+- **Cleanup**: `DELETE FROM rooms WHERE <expired per QST-EXPIRY-BASIS>`, run on server start and **once a day** while awake; the cascade removes participants and messages. *(Revised 2026-11-30 from "hourly". Every cleanup wakes the Neon database, which then stays up at least 5 minutes, and the free plan has 100 compute-hours a month. While the owner's agent keeps Render awake, hourly means ~24 wake-ups a day, roughly 15 compute-hours a month even at the smallest compute size, versus under 1 for daily. Expiry counted in days doesn't need hourly precision.)* The admin page shows "rooms deleted so far" and the current room count.
 - **Visitor side**: an expired link shows a clearer message than today's generic one: *"This room has expired or doesn't exist."*
 - **Tests**: the dev-branch integration setup. A room idle longer than the setting is deleted, with its messages; an active one survives; "Never" deletes nothing; changing the setting takes effect at the next cleanup without a restart.
 

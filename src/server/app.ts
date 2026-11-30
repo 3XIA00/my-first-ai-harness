@@ -124,7 +124,7 @@ export function createRoomServer(pool: pg.Pool, options: RoomServerOptions = {})
     path: "/ws",
     verifyClient: ({ origin }: { origin?: string }) => !origin || allowed.has(origin),
   });
-  wss.on("connection", (socket) => handleSocket(rooms, settings, socket));
+  wss.on("connection", (socket) => handleSocket(rooms, settings, Boolean(demo), socket));
 
   return {
     server,
@@ -262,10 +262,18 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 }
 
 /** One browser tab = one socket = (after `join`) one participant in one room. */
-function handleSocket(rooms: RoomService, settings: SettingsStore, socket: WebSocket) {
+function handleSocket(
+  rooms: RoomService,
+  settings: SettingsStore,
+  demoAvailable: boolean,
+  socket: WebSocket,
+) {
   let participant: Participant | null = null;
   let unsubscribe: (() => void) | null = null;
   let unsubscribeKept: (() => void) | null = null;
+  let unsubscribeSettings: (() => void) | null = null;
+  let keptNow = false;
+  const demoOn = () => demoAvailable && settings.get().demoAgent;
   const expiry = (keepForever: boolean): RoomExpiry => ({
     expiryDays: settings.get().roomExpiryDays,
     keepForever,
@@ -293,6 +301,7 @@ function handleSocket(rooms: RoomService, settings: SettingsStore, socket: WebSo
   socket.on("close", () => {
     unsubscribe?.();
     unsubscribeKept?.();
+    unsubscribeSettings?.();
   });
 
   async function handleEvent(event: ClientEvent) {
@@ -309,12 +318,27 @@ function handleSocket(rooms: RoomService, settings: SettingsStore, socket: WebSo
           else buffered.push(message);
         });
         unsubscribeKept = rooms.onKeptChanged(joined.roomId, (keep) => {
+          keptNow = keep;
           if (live) send({ type: "expiry", expiry: expiry(keep) });
         });
+        // Owner changes reach open rooms live: the demo switch (the "resting" note) and the
+        // expiry setting (the header label). Before this, the page checked once on load and
+        // went stale (regression test in App.test.tsx).
+        unsubscribeSettings = settings.onChange(() => {
+          if (!live) return;
+          send({ type: "status", demoAgent: demoOn() });
+          send({ type: "expiry", expiry: expiry(keptNow) });
+        });
         const history = await rooms.history(joined.roomId);
-        const kept = await rooms.isKept(joined.roomId);
+        keptNow = await rooms.isKept(joined.roomId);
         participant = joined;
-        send({ type: "joined", participant: joined, history, expiry: expiry(kept) });
+        send({
+          type: "joined",
+          participant: joined,
+          history,
+          expiry: expiry(keptNow),
+          demoAgent: demoOn(),
+        });
         const seen = new Set(history.map((m) => m.id));
         for (const message of buffered) {
           if (!seen.has(message.id)) send({ type: "message", message });

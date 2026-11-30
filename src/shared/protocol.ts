@@ -47,10 +47,19 @@ export interface RoomExpiry {
 }
 
 export type ServerEvent =
-  | { type: "joined"; participant: Participant; history: ChatMessage[]; expiry: RoomExpiry }
+  | {
+      type: "joined";
+      participant: Participant;
+      history: ChatMessage[];
+      expiry: RoomExpiry;
+      /** Is the server's demo agent answering right now? (ADR-0009) */
+      demoAgent: boolean;
+    }
   | { type: "message"; message: ChatMessage }
-  /** Someone in the room changed its "never expires" choice. */
+  /** Someone in the room changed its "never expires" choice, or the owner changed expiry. */
   | { type: "expiry"; expiry: RoomExpiry }
+  /** The owner switched the demo agent on or off (pushed to every open room). */
+  | { type: "status"; demoAgent: boolean }
   | { type: "error"; error: string };
 
 // ---- HTTP -------------------------------------------------------------------------------

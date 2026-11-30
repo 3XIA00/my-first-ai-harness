@@ -4,7 +4,7 @@
 // WebSocket to a real room server backed by the Neon dev branch (ADR-0004 QST-TEST-DB).
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import NodeWebSocket from "ws";
 import type pg from "pg";
@@ -15,6 +15,8 @@ import { createPool, loadEnv, migrate } from "../server/db.ts";
 import { App } from "./App.tsx";
 
 declare const jsdom: { reconfigure(options: { url: string }): void };
+
+const ADMIN = `admin-${randomUUID()}`;
 
 let pool: pg.Pool;
 let app: RoomServer;
@@ -33,6 +35,13 @@ beforeAll(async () => {
     return Promise.resolve();
   } as unknown as Element["scrollIntoView"];
   globalThis.WebSocket = NodeWebSocket as unknown as typeof WebSocket;
+  // - The page calls fetch("/api/…") with a relative URL. A browser resolves that against the
+  //   page's address; the Node fetch jsdom exposes throws instead, so the page's fetches
+  //   silently failed in tests. Resolve relative URLs like a browser does.
+  const nodeFetch = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    nodeFetch(typeof input === "string" && input.startsWith("/") ? new URL(input, location.href).href : input, init)
+  ) as typeof fetch;
   loadEnv();
   if (!process.env.DEV_BRANCH) {
     throw new Error("Tests need DEV_BRANCH (the Neon dev branch) in .env; refusing to use DATABASE_URL.");
@@ -41,7 +50,18 @@ beforeAll(async () => {
   await migrate(pool);
   // Own settings scope: the expiry label must show the default (30 days), whatever the local
   // dev server's owner settings in this database are.
-  app = createRoomServer(pool, { settingsScope: `test-${randomUUID()}` });
+  app = createRoomServer(pool, {
+    settingsScope: `test-${randomUUID()}`,
+    adminToken: ADMIN,
+    // A demo agent exists (off by default) so the "resting" note can be tested. Its stand-in
+    // model keeps the GenerateReply contract.
+    demo: {
+      name: `PageDemo-${randomUUID().slice(0, 8)}`,
+      systemPrompt: "test",
+      generateReply: async (_s, c) => `echo: ${c.at(-1)!.content}`,
+      log: () => {},
+    },
+  });
   await app.ready;
   await new Promise<void>((resolve) => app.server.listen(0, resolve));
   port = (app.server.address() as AddressInfo).port;
@@ -105,6 +125,31 @@ describe("room expiry label (ADR-0010)", () => {
 });
 
 describe("Regression tests", () => {
+  it("updates the 'demo agent is resting' note live when the owner flips the switch (ADR-0009)", async () => {
+    // Bug (reported by 3XIA00, 2026-11-30, screenshot agent_resting_notification): a room page
+    // opened while the demo agent was off kept saying "resting" after the owner turned it on.
+    // The page fetched /api/status once on mount and never again, while the server already
+    // said {"demoAgent": true}. Fixed: the status comes with `joined`, and every switch flip is
+    // pushed to open rooms as a `status` event over their WebSocket.
+    await openRoomPage();
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Watcher" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    await screen.findByText(/demo agent is resting/, {}, { timeout: 10_000 });
+
+    const flip = (on: boolean) =>
+      fetch(`http://localhost:${port}/api/admin/settings`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${ADMIN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ demoAgent: on }),
+      });
+    await act(async () => void (await flip(true)));
+    await waitFor(() => expect(screen.queryByText(/demo agent is resting/)).toBeNull(), { timeout: 10_000 });
+
+    await act(async () => void (await flip(false)));
+    await screen.findByText(/demo agent is resting/, {}, { timeout: 10_000 }); // and back, no reload
+  });
+
   it("survives leaving the chat when the browser's scrollIntoView returns a Promise (M1 blank page)", async () => {
     // Bug: 3XIA00 joined a room and the page turned white: "TypeError: destroy is not a
     // function". The scroll effect was written `useEffect(() => ref.current?.scrollIntoView(...))`,

@@ -22,6 +22,13 @@ export class SettingsStore {
   readonly #pool: pg.Pool;
   readonly #key: string;
   #current: OwnerSettings = { ...DEFAULT_SETTINGS };
+  readonly #listeners = new Set<(s: OwnerSettings) => void>();
+
+  /** Be told whenever the owner changes a setting (e.g. to update open rooms live). */
+  onChange(listener: (s: OwnerSettings) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
 
   /** `scope` separates independent servers sharing one database (tests use their own). */
   constructor(pool: pg.Pool, scope = "default") {
@@ -51,6 +58,7 @@ export class SettingsStore {
       [this.#key, JSON.stringify(next)],
     );
     this.#current = next;
+    for (const listener of this.#listeners) listener(this.get());
     return this.get();
   }
 }

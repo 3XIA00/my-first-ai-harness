@@ -10,7 +10,6 @@ import type {
   Participant,
   RoomExpiry,
   ServerEvent,
-  StatusResponse,
 } from "../shared/protocol.ts";
 import { Admin } from "./Admin.tsx";
 import { apiUrl, WAKING_HINT, WAKING_HINT_AFTER_MS, webSocketUrl } from "./config.ts";
@@ -146,17 +145,11 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
   const socketRef = useRef<WebSocket | null>(null);
   const bottomRef = useRef<HTMLLIElement | null>(null);
   const slow = useWakingHint(me === null && status === "Connecting…");
+  // Whether the demo agent is answering (ADR-0009). It arrives with `joined` and is updated
+  // live by `status` events when the owner flips the switch. A one-time fetch on load used to
+  // go stale (regression test in App.test.tsx).
   const [demoOn, setDemoOn] = useState<boolean | null>(null);
   const [expiry, setExpiry] = useState<RoomExpiry | null>(null);
-
-  // Tell visitors up front if the demo agent is off, so nobody waits for a reply that won't
-  // come (ADR-0009).
-  useEffect(() => {
-    fetch(apiUrl("/api/status"))
-      .then((r) => r.json() as Promise<StatusResponse>)
-      .then((s) => setDemoOn(s.demoAgent))
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     const socket = new WebSocket(webSocketUrl());
@@ -178,7 +171,11 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
           setMe(event.participant);
           setMessages(event.history);
           setExpiry(event.expiry);
+          setDemoOn(event.demoAgent);
           setStatus("");
+          break;
+        case "status":
+          setDemoOn(event.demoAgent);
           break;
         case "message":
           setMessages((prev) => [...prev, event.message]);

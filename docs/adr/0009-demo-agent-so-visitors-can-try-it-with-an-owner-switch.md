@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Demo Agent So Visitors Can Try It, With an Owner Switch
 
 - **Date**: 2026-11-30
-- **Iteration**: 1
-- **Status**: Draft
+- **Iteration**: 3
+- **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
 **TL;DR**: Let a visitor (e.g. a recruiter reading 3XIA00's resume) open the site, create a room, and get an agent replying within seconds. A server-hosted **demo agent** joins rooms only while 3XIA00's **on/off switch** is on, stays silent wherever a real MCP agent is present, and runs under hard cost caps.
@@ -88,7 +88,7 @@ B. Just one thing to add. Once user's own agent is connected, disconnect the dem
 ---
 
 ### QST-DEMO-SWITCH: How does 3XIA00 turn the demo agent on and off?
-- Status: unanswered — re-asked 2026-11-30 with worked examples. 3XIA00's first reply was a request, not an answer: *"Need more context. Please give some simple examples of how A and B works. I am a bit confused now. C is not considered"*, so it moved here and the ANS slot was reset. C is ruled out.
+- Status: answered — B, after a re-ask with worked examples (3XIA00's first reply asked for examples and ruled out C)
 - Why asking: 3XIA00 asked for "a switch for me so that I can turn the agent on and off in the server", to avoid unnecessary cost. The options differ in how fast a flip takes effect and how it's protected.
 - Need: pick a letter (or override — any shape answers)
 
@@ -128,8 +128,8 @@ Options:
 
 **B — Admin switch in the database.** *Rationale*: B is what "a switch for me" means: instant, no restart, no dashboard hunting, and the page can tell visitors honestly that the agent is resting. A's restart drops every open chat (the very thing ADR-0008 is about). Your QST-DEMO-SCOPE answer adds a *second* switch ("leave rooms when a real agent joins", which you want to toggle quickly), so with A, every toggle of either switch is a server restart. With B, both live on one page next to today's usage count. The OpenRouter key's monthly credit limit (QST-DEMO-CAPS A: $5) remains the hard ceiling if our code had a bug. *Confidence*: 0.8 — because B is a small, standard pattern (a token-protected flag), and the backstop covers its failure modes. *If wrong*: if you'd rather have zero new attack surface on the public server, this flips to **A**, with the restart as the price.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+B. This is more automatic and efficient for both me and any potential user.
 
 ---
 
@@ -165,7 +165,14 @@ A. This is a reasonable amount. I think we should notify the users about this ra
 - **Caps** (QST-DEMO-CAPS A): 20 replies per room per hour, 300 per day across all rooms, and a $5/month credit limit on the OpenRouter key (set by 3XIA00 on OpenRouter's dashboard).
   - **New rule from the answer**: tell visitors about the limit **once per room**, when the conversation starts. The demo agent's first reply in a room carries a short note, e.g. *"(Demo agent: I can reply up to 20 times an hour here.)"*
 
-Pending: QST-DEMO-SWITCH (re-asked with worked examples).
+- **Switch** (QST-DEMO-SWITCH B, *"more automatic and efficient for both me and any potential user"*): an admin page at `…/#/admin` and endpoint `/api/admin/settings`, protected by `ADMIN_TOKEN`. It holds both switches (demo agent on/off, default **off**; leave rooms when a real agent joins, default **on**) and shows today's demo usage. The settings live in Neon, so they're instant and survive restarts.
+
+**Implementation notes** (Saddler 5.5):
+- The demo agent listens to a *server-wide* message event (not one subscription per room), so it keeps working across restarts without re-subscribing.
+- Its identity is its configured name (`DEMO_AGENT_NAME`, default `"<AGENT_NAME> (demo)"`), extending TD-1.
+- The persona is the same `src/agent/persona.md`, read at startup.
+- The model code is reused from `src/agent/` (`buildConversation`, `openRouterReplier`).
+- `OPENROUTER_KEY` and `ADMIN_TOKEN` are added to Render's settings by 3XIA00.
 
 ---
 
@@ -190,6 +197,12 @@ Pending: QST-DEMO-SWITCH (re-asked with worked examples).
 - Contributors: 3XIA00 (answers, two new rules), Saddler 5.5 (folding in, worked examples)
 - Changes: Decision partly filled. QST-DEMO-SWITCH re-asked with step-by-step examples for A and B: 3XIA00's request moved from the ANS slot to the Status annotation (the ANS slot holds answers only), and the recommendation's rationale was updated for the second switch.
 - Outcome: stays Draft; one question open
+
+### Iteration 3 (2026-11-30)
+- Trigger: 3XIA00 answered QST-DEMO-SWITCH (B)
+- Contributors: 3XIA00 (answer), Saddler 5.5 (Decision, implementation notes)
+- Changes: Decision completed
+- Outcome: Draft → Accepted
 
 ---
 

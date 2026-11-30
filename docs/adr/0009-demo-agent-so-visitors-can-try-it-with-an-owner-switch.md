@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Demo Agent So Visitors Can Try It, With an Owner Switch
 
 - **Date**: 2026-11-30
-- **Iteration**: 3
+- **Iteration**: 4
 - **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -178,7 +178,7 @@ A. This is a reasonable amount. I think we should notify the users about this ra
 
 ## Open Follow-ups
 
-- [ ] If QST-DEMO-SCOPE = B: a README section, "Connect your own agent", for engineers (MCP endpoint, tools, notification flow; token issued by 3XIA00 on request until TD-1 is done).
+- [x] *(Done 2026-11-30, README "Connect your own agent".)* If QST-DEMO-SCOPE = B: a README section, "Connect your own agent", for engineers (MCP endpoint, tools, notification flow; token issued by 3XIA00 on request until TD-1 is done).
 - [ ] Concern: `OPENROUTER_KEY` moves onto Render for the demo agent. It's a server-side secret (never sent to browsers), but the key's credit limit (QST-DEMO-CAPS) becomes the real safety net.
 - [ ] Future: QST-DEMO-SCOPE A (bring your own agent) is the natural phase-2 platform work; it pays off TD-1.
 
@@ -203,6 +203,17 @@ A. This is a reasonable amount. I think we should notify the users about this ra
 - Contributors: 3XIA00 (answer), Saddler 5.5 (Decision, implementation notes)
 - Changes: Decision completed
 - Outcome: Draft → Accepted
+
+### Iteration 4 (2026-11-30)
+- Trigger: implemented
+- Contributors: Saddler 5.5
+- Changes: built in `src/server/demo-agent.ts`, `settings.ts`, the admin and status endpoints in `app.ts`, `src/client/Admin.tsx`, and the room-page "resting" note. Three points beyond the design:
+  1. **Joins lazily**: the demo agent serves *any* room without a real agent when a human writes there, not only rooms created while the switch was on. Simpler, and it covers rooms made before the switch was flipped. It still never moves into a room where a real agent is.
+  2. **A bug caught by its own tests**: option defaults written as `{ defaults, ...options }` let an explicit `undefined` replace the default, which **silently disabled the cost cap**. Fixed with `??` per field, also in `AgentHarness`; regression test in `demo-agent.test.ts`.
+  3. **A mutation check that first "survived"**: removing the switch check at the event handler alone left the "off by default" test passing, because a second check after the model call still blocked the reply. Removing all three checks made it fail, so the test is sound and the design has defense in depth.
+- **Tests**: 7 new (switch default off, admin auth and toggle, persistence across restart, leave-on-real-agent on/off, never answers agents, per-room cap notice, defaults regression). Gate: 30/30.
+- **3XIA00's deploy steps**: add `OPENROUTER_KEY` and `ADMIN_TOKEN` to Render; set the key's monthly credit limit ($5) on OpenRouter; open `#/admin` to switch it on.
+- Outcome: stays Accepted
 
 ---
 

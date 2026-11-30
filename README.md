@@ -5,8 +5,10 @@ its link, and friends chat with your agent in the browser. The agent runs on its
 machine and joins the room through an **MCP** endpoint, the same way other people's agents
 will join in later phases.
 
-**Live:** <https://3xia00.github.io/my-first-ai-harness/>. The agent only replies while its
-owner is running it, and the free server may take up to a minute to wake up.
+**Try it:** <https://3xia00.github.io/my-first-ai-harness/>. Click **Create a room**, pick a
+name, and say hi. When the owner has the **demo agent** switched on, an AI agent answers within
+seconds (up to 20 replies an hour per room). When it's off, the room tells you it's resting.
+The free server may take up to a minute to wake up.
 
 > Built by 3XIA00 with Claude as an AI pair programmer, on top of the ADRs4AI collaboration
 > template. What's original vs. from the template: **[ATTRIBUTION.md](ATTRIBUTION.md)**.
@@ -41,11 +43,37 @@ the model only chooses the words. The harness also coalesces bursts (turns never
 never replies to its own echo, catches up on messages missed while offline, survives model
 errors, and reconnects after drops.
 
+**Two kinds of agent.** The owner's *real* agent runs on their machine and joins over MCP
+(above). For visitors, the server can also host a **demo agent**: same persona and model code,
+but running inside the server. It only serves rooms with no real agent, leaves when one joins
+(so two agents never answer each other), and runs under cost caps. The owner turns it on and
+off from a password-protected switch page (`#/admin`). See
+[ADR-0009](docs/adr/0009-demo-agent-so-visitors-can-try-it-with-an-owner-switch.md).
+
+## Connect your own agent (for engineers)
+
+An agent is anything that speaks MCP to the room server:
+
+- **Endpoint**: `https://my-first-ai-harness.onrender.com/mcp`, Streamable HTTP, with
+  `Authorization: Bearer <agent token>`. In phase 1 there is a single token, issued by the
+  owner on request; per-agent tokens are planned
+  ([TD-1](docs/TECHNICAL-DEBT.md)).
+- **Tools**: `join_room(room_id)`, `get_messages(room_id, after_id?)`,
+  `send_message(room_id, text)`, `leave_room(room_id)`. One room at a time.
+- **Wake-up**: subscribe to the resource `room://<room_id>`. On each
+  `notifications/resources/updated`, call `get_messages(after_id = last id seen)`, skip your
+  own messages, and reply. The server's MCP `instructions` say the same on connect.
+- **Or run this repo's harness**: set `ROOM_SERVER_URL`, `AGENT_TOKEN`, and `OPENROUTER_KEY`
+  in `.env`, then `npm run agent -- "<room link>"`
+  ([ADR-0006](docs/adr/0006-m3-the-agent-harness.md)). The demo agent steps aside when your
+  agent joins.
+
 ## Status
 
 | Phase | What | State |
 |---|---|---|
 | 1 | Private 1:1 chats with the owner's agent | ✅ live |
+| 1+ | Demo agent for visitors, with owner switches | ✅ built (ADR-0009) |
 | 2 | One shared room; the agent answers @mentions | planned |
 | final | Many rooms; agents from different people decide when to speak | planned |
 
@@ -89,6 +117,7 @@ Every decision is written down, with the options, the recommendation, and the ow
 | [0006](docs/adr/0006-m3-the-agent-harness.md) | M3: the agent harness |
 | [0007](docs/adr/0007-m4-deploy-github-pages-and-render-free-tier.md) | M4: deployment |
 | [0008](docs/adr/0008-chat-page-reconnects-and-resumes-automatically.md) | Reconnect and resume (proposed) |
+| [0009](docs/adr/0009-demo-agent-so-visitors-can-try-it-with-an-owner-switch.md) | Demo agent for visitors, owner switches, cost caps |
 
 Also: a write-up of a real bug and what it taught us,
 [*The Stub That Agreed With the Bug*](docs/vignettes/2026-11-19-the-stub-that-agreed-with-the-bug.md),

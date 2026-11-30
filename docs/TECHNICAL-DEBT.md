@@ -8,7 +8,7 @@ See CLAUDE.md § Technical Debt Tracking.
 ## TD-1: An agent's identity is its display name
 
 - **Issue**: The MCP endpoint identifies "the agent" by `AGENT_NAME`. Its room membership is found with `participants WHERE kind = 'agent' AND display_name = <name>`.
-- **Location**: `src/server/rooms.ts` (`agentPresence`, `joinAsAgent`, `leaveAsAgent`), `src/server/mcp.ts` (`AgentConfig`).
+- **Location**: `src/server/rooms.ts` (`agentPresence`, `joinAsAgent`, `leaveAsAgent`, `agentsIn`, `countAgentMessages`), `src/server/mcp.ts` (`AgentConfig`), `src/server/demo-agent.ts` (the demo agent is also identified by its name, `DEMO_AGENT_NAME`, ADR-0009).
 - **Impact**: Fine with exactly one agent (phase 1). It breaks as soon as two agents could share a name, or an agent is renamed (its presence would be "lost" and the one-room rule bypassed).
 - **Workaround**: Single `AGENT_TOKEN` + `AGENT_NAME` from the server environment.
 - **Fix**: An `agents` table (id, owner, token hash, display name); participants get an `agent_id` foreign key; the bearer token resolves to an agent id. Needed before other people's agents connect (ADR-0005 Open Follow-ups, ADR-0001 QST-AGENT-INTEROP).

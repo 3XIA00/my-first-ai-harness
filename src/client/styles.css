@@ -154,6 +154,25 @@ button.link {
   color: #c0392b;
 }
 
+.notice {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 16px;
+}
+
+.switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .crash {
   max-height: 40vh;
   overflow: auto;

@@ -47,3 +47,20 @@ export type ServerEvent =
 export interface CreateRoomResponse {
   roomId: string;
 }
+
+/** Response of `GET /api/status` (public). */
+export interface StatusResponse {
+  /** Is the server's demo agent answering right now? (ADR-0009) */
+  demoAgent: boolean;
+}
+
+/** Response of `GET/POST /api/admin/settings` (owner only, ADR-0009). */
+export interface AdminSettingsResponse {
+  demoAgent: boolean;
+  leaveOnRealAgent: boolean;
+  /** False when the server has no demo agent configured (no OPENROUTER_KEY). */
+  demoAvailable: boolean;
+  repliesToday: number;
+  perDay: number;
+  perRoomPerHour: number;
+}

@@ -84,6 +84,7 @@ export class RoomService {
       createdAt: row.created_at.toISOString(),
     };
     this.#events.emit(`message:${participant.roomId}`, message);
+    this.#events.emit("message", message);
     return message;
   }
 
@@ -145,7 +146,10 @@ export class RoomService {
    */
   async joinAsAgent(roomId: string, agentName: string): Promise<Participant> {
     const present = await this.agentPresence(agentName);
-    if (present?.roomId === roomId) return present;
+    if (present?.roomId === roomId) {
+      this.#events.emit("agentJoined", present);
+      return present;
+    }
     if (present) {
       throw new RoomError(
         `Already in room ${present.roomId}. Call leave_room first (one agent, one room in phase 1).`,
@@ -162,8 +166,58 @@ export class RoomService {
       [roomId, agentName],
     );
     const id = rows[0]?.id;
-    if (id) return { id, roomId, kind: "agent", displayName: agentName };
+    const joined: Participant = id
+      ? { id, roomId, kind: "agent", displayName: agentName }
+      : await this.addParticipant(roomId, "agent", agentName);
+    // ADR-0009: the demo agent leaves a room when a real (MCP) agent joins it.
+    this.#events.emit("agentJoined", joined);
+    return joined;
+  }
+
+  // ---- demo agent support (ADR-0009) ---------------------------------------------------
+
+  /** Agents currently present in a room (left_at IS NULL). */
+  async agentsIn(roomId: string): Promise<Participant[]> {
+    const { rows } = await this.#pool.query<{ id: string; display_name: string }>(
+      `SELECT id, display_name FROM participants
+       WHERE room_id = $1 AND kind = 'agent' AND left_at IS NULL`,
+      [roomId],
+    );
+    return rows.map((r) => ({ id: r.id, roomId, kind: "agent", displayName: r.display_name }));
+  }
+
+  /** Add an agent participant without the one-room rule (the demo agent is in many rooms). */
+  async addAgentToRoom(roomId: string, agentName: string): Promise<Participant> {
     return this.addParticipant(roomId, "agent", agentName);
+  }
+
+  /** Mark a participant as having left its room. */
+  async markLeft(participantId: string): Promise<void> {
+    await this.#pool.query("UPDATE participants SET left_at = now() WHERE id = $1", [participantId]);
+  }
+
+  /** Messages posted under an agent name since a time, in one room or (roomId null) everywhere. */
+  async countAgentMessages(agentName: string, since: Date, roomId: string | null = null): Promise<number> {
+    const { rows } = await this.#pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM messages m JOIN participants p ON p.id = m.participant_id
+       WHERE p.kind = 'agent' AND p.display_name = $1 AND m.created_at >= $2
+         AND ($3::text IS NULL OR m.room_id = $3)`,
+      [agentName, since, roomId],
+    );
+    return rows[0]?.n ?? 0;
+  }
+
+  /** Subscribe to every new message in every room. Returns the unsubscribe function. */
+  onAnyMessage(listener: MessageListener): () => void {
+    this.#events.on("message", listener);
+    return () => this.#events.off("message", listener);
+  }
+
+  /** Subscribe to agents joining rooms over MCP. Returns the unsubscribe function. */
+  onAgentJoined(listener: (agent: Participant) => void): () => void {
+    this.#events.on("agentJoined", listener);
+    return () => this.#events.off("agentJoined", listener);
   }
 
   /** Take the agent out of a room. Returns false if it wasn't there. */

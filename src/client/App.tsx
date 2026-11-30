@@ -9,7 +9,9 @@ import type {
   CreateRoomResponse,
   Participant,
   ServerEvent,
+  StatusResponse,
 } from "../shared/protocol.ts";
+import { Admin } from "./Admin.tsx";
 import { apiUrl, WAKING_HINT, WAKING_HINT_AFTER_MS, webSocketUrl } from "./config.ts";
 
 export function roomIdFromHash(hash: string): string | undefined {
@@ -23,6 +25,7 @@ export function App() {
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
+  if (hash === "#/admin") return <Admin />;
   const roomId = roomIdFromHash(hash);
   return roomId ? <Room key={roomId} roomId={roomId} /> : <Home />;
 }
@@ -118,6 +121,16 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
   const socketRef = useRef<WebSocket | null>(null);
   const bottomRef = useRef<HTMLLIElement | null>(null);
   const slow = useWakingHint(me === null && status === "Connecting…");
+  const [demoOn, setDemoOn] = useState<boolean | null>(null);
+
+  // Tell visitors up front if the demo agent is off, so nobody waits for a reply that won't
+  // come (ADR-0009).
+  useEffect(() => {
+    fetch(apiUrl("/api/status"))
+      .then((r) => r.json() as Promise<StatusResponse>)
+      .then((s) => setDemoOn(s.demoAgent))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const socket = new WebSocket(webSocketUrl());
@@ -187,6 +200,12 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
           Copy invite link
         </button>
       </header>
+      {demoOn === false && (
+        <p className="status notice">
+          The demo agent is resting right now, so only people (and any agent connected by its owner) will
+          reply here.
+        </p>
+      )}
       <ol className="messages">
         {messages.map((m) => (
           <li key={m.id} className={m.participantId === me?.id ? "mine" : m.kind}>

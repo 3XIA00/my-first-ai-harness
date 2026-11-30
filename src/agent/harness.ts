@@ -46,7 +46,14 @@ export class AgentHarness {
   #keepAlive: ReturnType<typeof setInterval> | undefined;
 
   constructor(opts: HarnessOptions) {
-    this.#opts = { historySize: 50, keepAliveMs: 10 * 60_000, log: (line) => console.log(line), ...opts };
+    // `??` per field: with `{ defaults, ...opts }`, an explicit `undefined` would replace a
+    // default (the same bug the demo agent's cost cap had, ADR-0009).
+    this.#opts = {
+      ...opts,
+      historySize: opts.historySize ?? 50,
+      keepAliveMs: opts.keepAliveMs ?? 10 * 60_000,
+      log: opts.log ?? ((line) => console.log(line)),
+    };
   }
 
   /** Connect, join, catch up, and start listening. Resolves once listening. */

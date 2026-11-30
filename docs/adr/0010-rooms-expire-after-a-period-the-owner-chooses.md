@@ -1,0 +1,117 @@
+<!-- adr template version: "adr 3.12.0" -->
+<!--
+adr teaching map: the example is not the teaching — these are the up-links from this file to what teaches its form; load them rather than winging it. (Sibling: the template-version marker dates the mold this file was minted from.)
+  skill: adr-authoring
+  mcp: adrs4ai
+  plugin: adr@adrs4ai
+-->
+
+# Rooms Expire After a Period the Owner Chooses
+
+- **Date**: 2026-11-30
+- **Iteration**: 1
+- **Status**: Draft
+- **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
+
+**TL;DR**: Today rooms live forever. Add an owner setting on the `#/admin` page, "delete rooms after N days", so old conversations (and everyone's messages in them) are removed automatically. Two questions: what the clock counts from, and the default.
+
+---
+
+## Originating Context
+
+**Source**: 3XIA00 in chat, 2026-11-30: *"what happens to the rooms that I created then left? Are they still there? Is it possible to add an option to switch room expire time?"*
+
+**Current behavior (verified from the code)**:
+- Nothing ever deletes a room. `rooms`, `participants`, and `messages` rows stay in Neon's main branch indefinitely (`src/server/schema.ts`; deletes happen only in tests, on the dev branch).
+- Anyone holding a room's link can reopen it, read the whole history, and keep chatting.
+- Leaving only marks a participant `left_at`.
+
+**Agency Grant**: Saddler designs; 3XIA00 decides the questions.
+
+---
+
+## Explicitation
+
+**What I understand**:
+
+1. **The motive is privacy and tidiness, not storage.** A message is a few hundred bytes, so storage won't run short at this scale. Old private 1:1 chats sitting forever behind a link are the real concern.
+2. **Expiry means deletion, including messages.** The schema already cascades (`ON DELETE CASCADE`), so deleting a room removes its participants and messages in one statement. Nothing is archived; that's the point.
+3. **It fits the switch page.** ADR-0009 built a password-protected owner page backed by the `settings` table; expiry is one more setting there.
+4. **The free server sleeps** (ADR-0007), so a cleanup can't rely on a timer that runs at night. It runs **on startup and every hour while the server is awake**; a room due for deletion while the server slept is removed at the next wake-up. A visitor never sees an expired room either way, because opening the link triggers a wake-up, and the cleanup runs before the server serves anything.
+
+**Assumptions**:
+- Rooms where the owner's agent currently sits get no special protection. If a room has been idle that long, it's expired too, and the agent's next notification or reconnect simply finds the room gone ("This room doesn't exist").
+
+**Confirm**: 3XIA00.
+
+---
+
+## Proposed design (Saddler 5.5)
+
+- **Setting**: `roomExpiryDays` in the `settings` table, editable on `#/admin` as a choice: **Never / 1 / 7 / 30 / 90 days** (default per QST-EXPIRY-DEFAULT).
+- **Cleanup**: `DELETE FROM rooms WHERE <expired per QST-EXPIRY-BASIS>`, run on server start and hourly; the cascade removes participants and messages. The admin page shows "rooms deleted so far" and the current room count.
+- **Visitor side**: an expired link shows a clearer message than today's generic one: *"This room has expired or doesn't exist."*
+- **Tests**: the dev-branch integration setup. A room idle longer than the setting is deleted, with its messages; an active one survives; "Never" deletes nothing; changing the setting takes effect at the next cleanup without a restart.
+
+---
+
+## Questions
+
+### QST-EXPIRY-BASIS: What does the expiry clock count from?
+- Status: unanswered
+- Why asking: "Expire after 7 days" can mean two quite different things for a room that's still being used.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Last activity**: the clock restarts with every message. A room expires only after N days with **no messages**. A friend who chats with your agent every few days keeps the room alive indefinitely.
+- **B — Creation**: every room lives exactly N days from when it was created, used or not. Simplest to explain ("links last a week"), but an ongoing conversation gets cut off mid-use.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-11-30)
+
+**A — Last activity.** *Rationale*: The concern is abandoned rooms, not active ones. A cuts off only conversations nobody's having, and never deletes a room under someone who's still chatting. B's "links last a week" is tidy, but it means your friend's ongoing chat with TESTIE1 vanishes on day 8 regardless. *Confidence*: 0.8 — because "inactive for N days" is what people usually mean by expiry, and it never surprises an active user. *If wrong*: if you want links you share (say, on a resume) to stop working after a fixed time no matter what, this flips to **B**.
+
+**ANS:** (by [name])
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+### QST-EXPIRY-DEFAULT: What should the setting be until you change it?
+- Status: unanswered
+- Why asking: The setting needs a starting value. Whatever is chosen also applies **retroactively** on the first cleanup: every existing room already past the limit is deleted at once, including the rooms from your earlier tests and friends' chats.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Never**: nothing changes until you pick a value on `#/admin`. Safest; old rooms stay until you decide.
+- **B — 30 days**: rooms idle for a month disappear; existing rooms older than that are deleted at the first cleanup.
+- **C — 7 days**: tighter privacy; a friend who comes back after two weeks finds the room gone.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-11-30)
+
+**A — Never, then choose on the page.** *Rationale*: Deleting people's conversations is irreversible, so the first deletion should be a deliberate click, not a side effect of a deploy. With A, nothing disappears until you choose a value on `#/admin`. At that moment you'll see the room count, so you know what the first cleanup will remove. 30 days is a sensible value to pick then. *Confidence*: 0.75 — because "irreversible actions shouldn't happen by default" is a solid rule, but you may simply want 30 days from day one. *If wrong*: if you'd rather have it working without another visit to the admin page, this flips to **B**.
+
+**ANS:** (by [name])
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+## Decision
+
+Pending the two questions.
+
+---
+
+## Iterations
+
+### Iteration 1 (2026-11-30)
+- Trigger: 3XIA00 asked what happens to rooms after everyone leaves, and for an expiry option
+- Contributors: 3XIA00 (question, idea), Saddler 5.5 (current-behavior check, design, two questions)
+- Changes: initial draft
+- Outcome: Draft
+
+---
+
+## Links
+
+- Owner switches and `settings` table: [ADR-0009](0009-demo-agent-so-visitors-can-try-it-with-an-owner-switch.md)
+- Free-tier sleep: [ADR-0007](0007-m4-deploy-github-pages-and-render-free-tier.md)
+- Schema: `src/server/schema.ts` (`ON DELETE CASCADE` from rooms)

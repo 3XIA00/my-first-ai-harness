@@ -69,7 +69,7 @@ and, after Saddler's estimate:
 ## Questions
 
 ### QST-DEMO-SCOPE: Which way should a visitor be able to try it?
-- Status: unanswered
+- Status: answered — B, plus: the demo agent leaves a room once someone's own agent connects there, and that behavior is itself switchable
 - Why asking: The original ask was "users connect their own agent", but the real goal is that a recruiter can *try it*. The options differ by an order of magnitude in effort and in who could actually use them.
 - Need: pick a letter (or override — any shape answers)
 
@@ -82,24 +82,51 @@ Options:
 
 **B — Demo agent + guide.** *Rationale*: B is the only option a non-developer can use with zero setup, which is the stated goal. The guide keeps the real MCP architecture visible to technical readers, which is what shows the multi-agent design. A is the platform's right next step (phase 2), but it doesn't help anyone *try* the site. C depends on the PC being on, so "HR clicks the link on a Tuesday afternoon" works only by luck. *Confidence*: 0.8 — because B maps directly onto "HR can actually try it out", and its cost risk is handled by the switch and caps. *If wrong*: if the audience is mainly engineers who'd want to plug in their own agent, this flips to **A**.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+B. Just one thing to add. Once user's own agent is connected, disconnect the demo agent to avoid agent-to-agent conversation. (But make this switchable so if later I think there is no need to disconnect immediately, we can quickly disable this function)
 
 ---
 
 ### QST-DEMO-SWITCH: How does 3XIA00 turn the demo agent on and off?
-- Status: unanswered
+- Status: unanswered — re-asked 2026-11-30 with worked examples. 3XIA00's first reply was a request, not an answer: *"Need more context. Please give some simple examples of how A and B works. I am a bit confused now. C is not considered"*, so it moved here and the ANS slot was reset. C is ruled out.
 - Why asking: 3XIA00 asked for "a switch for me so that I can turn the agent on and off in the server", to avoid unnecessary cost. The options differ in how fast a flip takes effect and how it's protected.
 - Need: pick a letter (or override — any shape answers)
 
 Options:
 - **A — Render environment variable** (`DEMO_AGENT=on/off`): no new code for the switch. Flipping it means editing the setting on Render's dashboard, which restarts the server (about a minute, and every open chat disconnects).
 - **B — Admin switch stored in the database**: a protected endpoint (and a tiny admin page at `…/#/admin`) that only works with a secret `ADMIN_TOKEN` (set on Render, like `AGENT_TOKEN`). Flipping is instant, needs no restart, and survives restarts because it's stored in Neon. Also flippable with one `curl` command.
-- **C — Only the OpenRouter key**: no switch in our code; 3XIA00 disables the key, or sets its credit limit to $0, on OpenRouter's dashboard. The demo agent then fails every call and posts nothing. Crude, and visitors see silence rather than "resting".
+- **C — Only the OpenRouter key** *(ruled out by 3XIA00)*: no switch in our code; 3XIA00 disables the key, or sets its credit limit to $0, on OpenRouter's dashboard. The demo agent then fails every call and posts nothing. Crude, and visitors see silence rather than "resting".
 
-**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-11-30)
+**Worked examples** (added 2026-11-30, at 3XIA00's request). Scenario: *a recruiter emails "I'd like to try your project this afternoon", so you turn the demo agent on, and off again in the evening.*
 
-**B — Admin switch in the database, with C as a backstop.** *Rationale*: B is what "a switch for me" means: instant, no restart, no dashboard hunting, and the page can tell visitors honestly that the agent is resting. A's restart drops every open chat (the very thing ADR-0008 is about), and C is a fire alarm, not a switch. Keep C anyway: a monthly credit limit on the OpenRouter key is the hard ceiling even if our code had a bug. *Confidence*: 0.8 — because B is a small, standard pattern (a token-protected flag), and the backstop covers its failure modes. *If wrong*: if you'd rather have zero new attack surface on the public server, this flips to **A**, with the restart as the price.
+**With A (a setting on Render):**
+1. Open dashboard.render.com → your service `my-first-ai-harness` → **Environment**.
+2. Find `DEMO_AGENT`, change `off` to `on`, click **Save changes**.
+3. Render **restarts the server** to apply it, which takes about a minute. During that minute the site can't create rooms, and anyone chatting right then sees "Disconnected".
+4. Done; new rooms now get the demo agent. In the evening, repeat with `off`, which means another restart.
+- Setup needed once: nothing beyond adding the `DEMO_AGENT` setting.
+- What "is it on?" looks like: you look at the Environment page.
+
+**With B (an admin switch):**
+1. Open `https://3xia00.github.io/my-first-ai-harness/#/admin`, on your laptop or phone.
+2. The first time, the page asks for your **admin password** (`ADMIN_TOKEN`) and remembers it in that browser.
+3. The page shows something like:
+   ```
+   Demo agent:  OFF        [ Turn on ]
+   Leave rooms when a real agent joins:  ON   [ Turn off ]
+   Demo replies today:  0 / 300
+   ```
+4. Click **Turn on**. It takes effect **immediately**: no restart, nobody disconnected. In the evening, click **Turn off**.
+- Optional, from a terminal instead of the page:
+  `curl -X POST https://my-first-ai-harness.onrender.com/api/admin/demo-agent -H "Authorization: Bearer <ADMIN_TOKEN>" -d '{"enabled":true}'`
+- Setup needed once: add `ADMIN_TOKEN` (a long random password, made like `AGENT_TOKEN`) to Render's Environment.
+- Without the password, the page and the endpoint refuse everything, so visitors can't flip it.
+
+**The difference in one line**: A is a setting you change on Render's website, and each flip restarts the server. B is a switch on your own site, flipped instantly with a password. B also gives a natural home to the second switch from QST-DEMO-SCOPE ("leave rooms when a real agent joins") and to the daily usage count from QST-DEMO-CAPS.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-11-30; rationale updated the same day after QST-DEMO-SCOPE's answer added a second switch)
+
+**B — Admin switch in the database.** *Rationale*: B is what "a switch for me" means: instant, no restart, no dashboard hunting, and the page can tell visitors honestly that the agent is resting. A's restart drops every open chat (the very thing ADR-0008 is about). Your QST-DEMO-SCOPE answer adds a *second* switch ("leave rooms when a real agent joins", which you want to toggle quickly), so with A, every toggle of either switch is a server restart. With B, both live on one page next to today's usage count. The OpenRouter key's monthly credit limit (QST-DEMO-CAPS A: $5) remains the hard ceiling if our code had a bug. *Confidence*: 0.8 — because B is a small, standard pattern (a token-protected flag), and the backstop covers its failure modes. *If wrong*: if you'd rather have zero new attack surface on the public server, this flips to **A**, with the restart as the price.
 
 **ANS:** (by [name])
 [Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
@@ -107,7 +134,7 @@ Options:
 ---
 
 ### QST-DEMO-CAPS: What limits should the demo agent run under?
-- Status: unanswered
+- Status: answered — A (20/room/hour, 300/day, $5/month key limit), plus: tell visitors about the limit when a conversation starts, once per room
 - Why asking: A public "try it" button with your OpenRouter key behind it can be drained by a bot or a curious script. Reference cost from ADR-0006: Haiku 5.5 ≈ **$0.0002 per reply** with a 50-message window. Proposed numbers, and what they cost at most:
   - **20 replies per room per hour**: plenty for a person trying it; slows a script hammering one room
   - **300 replies per day across all rooms**: ≈ **$0.06/day at most**, ≈ $1.80/month even if maxed out every day
@@ -123,14 +150,22 @@ Options:
 
 **A — The numbers above.** *Rationale*: 20 replies an hour is far more than anyone trying a demo will use, 300 a day covers a class demo, and the worst case ($0.06/day) is a rounding error next to the $10 credit. The $5 key limit makes it impossible to lose more than half the credit even if every in-code cap failed. *Confidence*: 0.7 — because the per-reply cost is measured from real prices (ADR-0006), but how many people will try it is a guess. *If wrong*: if you plan to demo it to the whole class at once, this flips to **C** for that day (the admin switch page could show current usage to help decide).
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+A. This is a reasonable amount. I think we should notify the users about this rate limit once they start the first conversation. (once per room instead of once per person)
 
 ---
 
 ## Decision
 
-Pending the three questions.
+**Decided so far (3XIA00, 2026-11-30)**:
+- **Scope** (QST-DEMO-SCOPE B): the server-hosted demo agent, plus a "connect your own agent" README guide.
+  - **New rule from the answer**: *"Once user's own agent is connected, disconnect the demo agent to avoid agent-to-agent conversation. (But make this switchable…)"* So when an MCP agent joins a room, the demo agent **leaves** that room (stronger than the proposed "stay silent").
+  - This behavior has its own owner switch, **"leave rooms when a real agent joins"**, default **on**.
+  - *Doubt recorded*: with that switch **off**, two agents share a room and nothing stops them answering each other. The QST-DEMO-CAPS limits then become the only brake, until ADR-0001 QST-REPLY-LOOPS's server-side backstop exists.
+- **Caps** (QST-DEMO-CAPS A): 20 replies per room per hour, 300 per day across all rooms, and a $5/month credit limit on the OpenRouter key (set by 3XIA00 on OpenRouter's dashboard).
+  - **New rule from the answer**: tell visitors about the limit **once per room**, when the conversation starts. The demo agent's first reply in a room carries a short note, e.g. *"(Demo agent: I can reply up to 20 times an hour here.)"*
+
+Pending: QST-DEMO-SWITCH (re-asked with worked examples).
 
 ---
 
@@ -149,6 +184,12 @@ Pending the three questions.
 - Contributors: 3XIA00 (goal, switch idea), Saddler 5.5 (options, design, three questions)
 - Changes: initial draft
 - Outcome: Draft
+
+### Iteration 2 (2026-11-30)
+- Trigger: 3XIA00 answered QST-DEMO-SCOPE (B + leave-on-real-agent, switchable) and QST-DEMO-CAPS (A + once-per-room limit notice), and asked for examples on QST-DEMO-SWITCH (C ruled out)
+- Contributors: 3XIA00 (answers, two new rules), Saddler 5.5 (folding in, worked examples)
+- Changes: Decision partly filled. QST-DEMO-SWITCH re-asked with step-by-step examples for A and B: 3XIA00's request moved from the ANS slot to the Status annotation (the ANS slot holds answers only), and the recommendation's rationale was updated for the second switch.
+- Outcome: stays Draft; one question open
 
 ---
 

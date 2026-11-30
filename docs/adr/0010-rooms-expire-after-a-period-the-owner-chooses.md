@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Rooms Expire After a Period the Owner Chooses
 
 - **Date**: 2026-11-30
-- **Iteration**: 2
-- **Status**: Draft
+- **Iteration**: 3
+- **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
 **TL;DR**: Today rooms live forever. Add an owner setting on the `#/admin` page, "delete rooms after N days", so old conversations (and everyone's messages in them) are removed automatically. Two questions: what the clock counts from, and the default.
@@ -104,7 +104,7 @@ B, we set default to 30 days. If user think needs longer time, they can switch t
 ---
 
 ### QST-EXPIRY-WHO: Who can switch a room's expiry to "Never": you, or the people in the room?
-- Status: unanswered
+- Status: answered — B: people in the room, through an expiry label at the top right of the room that switches to "never" when clicked
 - Why asking: QST-EXPIRY-DEFAULT's answer says *"If user think needs longer time, they can switch to never."* "User" can mean two different features. Split out so the answer above stays a clean answer.
 - Need: pick a letter (or override — any shape answers)
 
@@ -117,8 +117,8 @@ Options:
 
 **A — Only you.** *Rationale*: Rooms have no owner or login: anyone with the link is equally "in" the room. So a per-room "Keep" would let any visitor, including someone the link was forwarded to, pin any room forever, quietly undoing the privacy reason for expiry. A also needs no new UI for visitors. If a friend wants their chat kept, they can ask you. *Confidence*: 0.7 — because A matches the no-accounts phase-1 model, but I may have misread what you meant by "user". *If wrong*: if you meant that friends should be able to keep their own chats themselves, this flips to **B**. Per-room keeping is a small feature (one flag per room and a button), and its forwarded-link weakness is acceptable for a toy.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+B. on The top right side of the room, shows expires in 30 days(no need to show the exact date, just fit with the current default expire time). User can click and switch to never.
 
 ---
 
@@ -129,7 +129,18 @@ Options:
 - **Default** (QST-EXPIRY-DEFAULT B): **30 days**, switchable (Never / 1 / 7 / 30 / 90). Per the inventory, nothing on the live site is deleted on the first run.
 - **Design addition** (Saddler, prompted by 3XIA00's follow-up "How do we clean the expired rooms?"): a **"Clean up now"** button on `#/admin`, next to the setting, which runs the same cleanup immediately and reports how many rooms it deleted. So you can see it working without waiting a day.
 
-Pending: QST-EXPIRY-WHO.
+- **Who keeps a room** (QST-EXPIRY-WHO B): anyone in the room. In 3XIA00's words: *"on the top right side of the room, shows expires in 30 days (no need to show the exact date, just fit with the current default expire time). User can click and switch to never."* So:
+  - The room header shows the site-wide setting (e.g. "Expires after 30 days idle").
+  - Clicking it marks **this room** as kept: "Never expires". Clicking again undoes it.
+  - Everyone in the room sees the change live.
+  - When the site-wide setting is Never, the label reads "Never expires" and isn't clickable.
+  - *Accepted trade-off* (from the recommendation's "If wrong"): anyone holding the link, including someone it was forwarded to, can keep a room.
+- **Implementation shape** (Saddler):
+  - a `keep_forever` flag on `rooms`, which cleanup skips;
+  - a `roomExpiryDays` site setting (null = Never) on the admin page, plus "Clean up now" (reports rooms deleted) and the current room count;
+  - the room's expiry state sent in `joined`, with a `setKeep` chat event broadcast to everyone in the room;
+  - cleanup on startup and daily;
+  - expired links say "This room has expired or doesn't exist."
 
 ---
 
@@ -146,6 +157,12 @@ Pending: QST-EXPIRY-WHO.
 - Contributors: 3XIA00 (answers, follow-up), Saddler 5.5 (room inventory and storage measurement, cleanup cadence revised hourly → daily, new QST-EXPIRY-WHO, "Clean up now" button)
 - Changes: Decision mostly filled. QST-EXPIRY-DEFAULT's status was "unresolved"; flipped to answered with the ambiguous "user can switch to never" split into QST-EXPIRY-WHO.
 - Outcome: stays Draft; one question open
+
+### Iteration 3 (2026-11-30)
+- Trigger: 3XIA00 answered QST-EXPIRY-WHO (B, with the UI described)
+- Contributors: 3XIA00 (answer, UI), Saddler 5.5 (Decision, implementation shape)
+- Changes: Decision completed. The recommendation (A, owner only) was not taken; per-room keeping chosen with its forwarded-link trade-off.
+- Outcome: Draft → Accepted
 
 ---
 

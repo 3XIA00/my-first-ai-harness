@@ -164,6 +164,16 @@ B. on The top right side of the room, shows expires in 30 days(no need to show t
 - Changes: Decision completed. The recommendation (A, owner only) was not taken; per-room keeping chosen with its forwarded-link trade-off.
 - Outcome: Draft → Accepted
 
+### Iteration 4 (2026-11-30)
+- Trigger: implemented
+- Contributors: Saddler 5.5
+- Changes: built as decided.
+  - **Server**: `rooms.keep_forever` column, `RoomService.deleteExpiredRooms(days)` (one `DELETE` with cascade, clock = last message or creation), `roomExpiryDays` in the owner settings (default 30), `POST /api/admin/cleanup`, room count on the admin page, `setKeep` chat event broadcast as `expiry`, expired links answer "This room has expired or doesn't exist."
+  - **Page**: the label at the top right reads "Expires in 30 days if idle" (wording chosen to stay true after the clock restarts with each message). Clicking it gives "Never expires"; clicking again undoes it.
+  - **Cleanup runs only where it's turned on** (`autoCleanup`, production entry point): on startup before serving, then daily. Tests call it explicitly, so one test file can't delete another's deliberately aged rooms mid-run.
+- **Tests**: 6 new (idle room deleted with its messages; active and recently-busy rooms survive; never-used room counted from creation; "Never" deletes nothing; keep is live for everyone and skipped by cleanup, and undo works; expired-link message; page-level click on the label). Mutation-checked: ignoring `keep_forever` fails the keep test. Gate: 36/36.
+- Outcome: stays Accepted
+
 ---
 
 ## Links

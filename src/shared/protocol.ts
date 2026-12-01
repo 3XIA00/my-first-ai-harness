@@ -31,7 +31,12 @@ export const MAX_DISPLAY_NAME_LENGTH = 40;
 // ---- browser → server -------------------------------------------------------------------
 
 export type ClientEvent =
-  | { type: "join"; roomId: string; displayName: string }
+  /**
+   * `participantId` resumes an earlier identity in this room (ADR-0008): after a reconnect,
+   * or when a visitor chooses "Continue as …". Unknown or foreign ids fall back to a new
+   * participant named `displayName`.
+   */
+  | { type: "join"; roomId: string; displayName: string; participantId?: string }
   | { type: "send"; body: string }
   /** Mark this room "never expires", or undo it (ADR-0010). */
   | { type: "setKeep"; keep: boolean };

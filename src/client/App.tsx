@@ -12,6 +12,7 @@ import type {
   ServerEvent,
 } from "../shared/protocol.ts";
 import { Admin } from "./Admin.tsx";
+import { loadIdentity, saveIdentity, type RememberedIdentity } from "./identity.ts";
 import { apiUrl, WAKING_HINT, WAKING_HINT_AFTER_MS, webSocketUrl } from "./config.ts";
 
 export function roomIdFromHash(hash: string): string | undefined {
@@ -82,13 +83,37 @@ function Home() {
   );
 }
 
-function Room({ roomId }: { roomId: string }) {
-  const [displayName, setDisplayName] = useState<string | null>(null);
-  if (!displayName) return <NamePrompt onSubmit={setDisplayName} />;
-  return <Chat roomId={roomId} displayName={displayName} />;
+interface JoinAs {
+  displayName: string;
+  /** Resume this earlier identity (ADR-0008), or undefined for a new participant. */
+  participantId?: string;
 }
 
-function NamePrompt({ onSubmit }: { onSubmit: (name: string) => void }) {
+function Room({ roomId }: { roomId: string }) {
+  const [joinAs, setJoinAs] = useState<JoinAs | null>(null);
+  if (!joinAs) {
+    return (
+      <NamePrompt
+        remembered={loadIdentity(roomId)}
+        onContinue={(id) => setJoinAs({ displayName: id.displayName, participantId: id.participantId })}
+        onSubmit={(name) => setJoinAs({ displayName: name })}
+      />
+    );
+  }
+  return <Chat roomId={roomId} displayName={joinAs.displayName} resumeId={joinAs.participantId} />;
+}
+
+/**
+ * Pick a name. If this browser has been in the room before, also offer to continue as that
+ * person (ADR-0008 QST-RESUME-SCOPE = B: the remembered identity *and* the name box, so a
+ * different person on the same computer can still join under their own name).
+ */
+function NamePrompt(props: {
+  remembered: RememberedIdentity | null;
+  onContinue: (identity: RememberedIdentity) => void;
+  onSubmit: (name: string) => void;
+}) {
+  const { remembered, onContinue, onSubmit } = props;
   const [name, setName] = useState("");
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -97,9 +122,17 @@ function NamePrompt({ onSubmit }: { onSubmit: (name: string) => void }) {
   return (
     <main className="card">
       <h1>Join the room</h1>
+      {remembered && (
+        <>
+          <button className="continue" onClick={() => onContinue(remembered)}>
+            Continue as {remembered.displayName}
+          </button>
+          <p className="status">or join with a new name:</p>
+        </>
+      )}
       <form onSubmit={submit} className="row">
         <input
-          autoFocus
+          autoFocus={!remembered}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Your name"
@@ -137,41 +170,83 @@ function ExpiryLabel({ expiry, onToggle }: { expiry: RoomExpiry; onToggle: (keep
   );
 }
 
-function Chat({ roomId, displayName }: { roomId: string; displayName: string }) {
+const RETRY_MAX_MS = 30_000;
+
+function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: string; resumeId?: string }) {
   const [me, setMe] = useState<Participant | null>(null);
+  const [connected, setConnected] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState("Connecting…");
   const [draft, setDraft] = useState("");
   const socketRef = useRef<WebSocket | null>(null);
   const bottomRef = useRef<HTMLLIElement | null>(null);
-  const slow = useWakingHint(me === null && status === "Connecting…");
+  const slow = useWakingHint(!connected && (status === "Connecting…" || status === "Reconnecting…"));
   // Whether the demo agent is answering (ADR-0009). It arrives with `joined` and is updated
   // live by `status` events when the owner flips the switch. A one-time fetch on load used to
   // go stale (regression test in App.test.tsx).
   const [demoOn, setDemoOn] = useState<boolean | null>(null);
   const [expiry, setExpiry] = useState<RoomExpiry | null>(null);
 
+  // The live connection (ADR-0008). If it drops (server restart or sleep, frozen background
+  // tab, laptop sleep, network change), reconnect on our own with backoff, and right away
+  // when the tab becomes visible or the network comes back, resuming as the same participant.
+  // The `joined` reply carries the room's recent history, so missed messages appear.
   useEffect(() => {
-    const socket = new WebSocket(webSocketUrl());
-    socketRef.current = socket;
     let disposed = false;
-    const send = (event: ClientEvent) => socket.send(JSON.stringify(event));
+    let socket: WebSocket | null = null;
+    let participantId = resumeId;
+    let attempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-    socket.onopen = () => {
-      // Cleanup ran while we were still connecting (React StrictMode does this on purpose in
-      // development): close now that it's legal, without joining as a ghost participant.
-      if (disposed) return socket.close();
-      send({ type: "join", roomId, displayName });
-    };
-    socket.onmessage = (e) => {
+    const connect = () => {
       if (disposed) return;
-      const event = JSON.parse(e.data as string) as ServerEvent;
+      const s = new WebSocket(webSocketUrl());
+      socket = s;
+      socketRef.current = s;
+      s.onopen = () => {
+        // Cleanup ran while we were still connecting (React StrictMode does this on purpose in
+        // development): close now that it's legal, without joining as a ghost participant.
+        if (disposed) return s.close();
+        const join: ClientEvent = { type: "join", roomId, displayName, ...(participantId ? { participantId } : {}) };
+        s.send(JSON.stringify(join));
+      };
+      s.onmessage = (e) => {
+        if (disposed || socket !== s) return;
+        handle(JSON.parse(e.data as string) as ServerEvent);
+      };
+      s.onclose = () => {
+        // A socket we threw away must not touch state or trigger a reconnect.
+        if (disposed || socket !== s) return;
+        setConnected(false);
+        setStatus("Reconnecting…");
+        const delay = Math.min(1_000 * 2 ** attempt, RETRY_MAX_MS);
+        attempt++;
+        retryTimer = setTimeout(connect, delay);
+      };
+    };
+
+    const reconnectNow = () => {
+      if (disposed || !socket || socket.readyState !== WebSocket.CLOSED) return;
+      clearTimeout(retryTimer);
+      connect();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reconnectNow();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", reconnectNow);
+
+    const handle = (event: ServerEvent) => {
       switch (event.type) {
         case "joined":
+          attempt = 0;
+          participantId = event.participant.id;
+          saveIdentity(roomId, { participantId: event.participant.id, displayName: event.participant.displayName });
           setMe(event.participant);
-          setMessages(event.history);
+          setMessages(event.history); // replaces the list: anything missed while away appears
           setExpiry(event.expiry);
           setDemoOn(event.demoAgent);
+          setConnected(true);
           setStatus("");
           break;
         case "status":
@@ -188,17 +263,18 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
           break;
       }
     };
-    socket.onclose = () => {
-      // A socket we threw away must not overwrite the live socket's status.
-      if (!disposed) setStatus("Disconnected. Reload the page to rejoin.");
-    };
+
+    connect();
     return () => {
       disposed = true;
+      clearTimeout(retryTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", reconnectNow);
       // Closing a still-connecting socket is an error in browsers ("WebSocket is closed before
       // the connection is established"); onopen closes it instead once it connects.
-      if (socket.readyState !== WebSocket.CONNECTING) socket.close();
+      if (socket && socket.readyState !== WebSocket.CONNECTING) socket.close();
     };
-  }, [roomId, displayName]);
+  }, [roomId, displayName, resumeId]);
 
   // Braces matter: an effect's return value is its cleanup. Without them this returned
   // scrollIntoView's result, which in current Chrome is a Promise, and React crashed calling
@@ -261,10 +337,10 @@ function Chat({ roomId, displayName }: { roomId: string; displayName: string }) 
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={me ? "Write a message" : "Joining…"}
-          disabled={!me}
+          placeholder={connected ? "Write a message" : me ? "Reconnecting…" : "Joining…"}
+          disabled={!connected}
         />
-        <button type="submit" disabled={!me || !draft.trim()}>
+        <button type="submit" disabled={!connected || !draft.trim()}>
           Send
         </button>
       </form>

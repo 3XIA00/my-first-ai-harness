@@ -48,24 +48,30 @@ beforeAll(async () => {
   }
   pool = createPool(process.env.DEV_BRANCH);
   await migrate(pool);
-  // Own settings scope: the expiry label must show the default (30 days), whatever the local
-  // dev server's owner settings in this database are.
-  app = createRoomServer(pool, {
-    settingsScope: `test-${randomUUID()}`,
-    adminToken: ADMIN,
-    // A demo agent exists (off by default) so the "resting" note can be tested. Its stand-in
-    // model keeps the GenerateReply contract.
-    demo: {
-      name: `PageDemo-${randomUUID().slice(0, 8)}`,
-      systemPrompt: "test",
-      generateReply: async (_s, c) => `echo: ${c.at(-1)!.content}`,
-      log: () => {},
-    },
-  });
-  await app.ready;
-  await new Promise<void>((resolve) => app.server.listen(0, resolve));
+  await startApp(0);
   port = (app.server.address() as AddressInfo).port;
 });
+
+// Own settings scope: the expiry label must show the default (30 days), whatever the local
+// dev server's owner settings in this database are. A demo agent exists (off by default) so
+// the "resting" note can be tested; its stand-in model keeps the GenerateReply contract.
+const SERVER_OPTIONS = {
+  settingsScope: `test-${randomUUID()}`,
+  adminToken: ADMIN,
+  demo: {
+    name: `PageDemo-${randomUUID().slice(0, 8)}`,
+    systemPrompt: "test",
+    generateReply: async (_s: string, c: Array<{ content: string }>) => `echo: ${c.at(-1)!.content}`,
+    log: () => {},
+  },
+};
+
+/** Start (or, after a simulated restart, re-start) the room server on a port. */
+async function startApp(onPort: number) {
+  app = createRoomServer(pool, SERVER_OPTIONS);
+  await app.ready;
+  await new Promise<void>((resolve) => app.server.listen(onPort, resolve));
+}
 
 afterEach(() => cleanup());
 
@@ -108,6 +114,30 @@ describe("chat page", () => {
   });
 });
 
+describe("coming back to a room (ADR-0008)", () => {
+  it("offers 'Continue as …' when this browser has been in the room before, and resumes that person", async () => {
+    const roomId = await openRoomPage();
+    const first = render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Mina" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    const composer = await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+    fireEvent.change(composer, { target: { value: "remember me" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    await screen.findByText("remember me", {}, { timeout: 10_000 });
+    first.unmount(); // closed the tab
+
+    render(<App />); // opened the link again later
+    // Both choices are offered: continue as before, or a new name (someone else on this computer).
+    expect(screen.getByPlaceholderText("Your name")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue as Mina" })));
+    // Same person: the old message is still "mine", and no second participant appeared.
+    const old = await screen.findByText("remember me", {}, { timeout: 10_000 });
+    expect(old.closest("li")?.className).toBe("mine");
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM participants WHERE room_id = $1", [roomId]);
+    expect(rows[0].n).toBe(1);
+  });
+});
+
 describe("room expiry label (ADR-0010)", () => {
   it("shows when the room expires, and a visitor can click to keep it forever", async () => {
     const roomId = await openRoomPage();
@@ -125,6 +155,36 @@ describe("room expiry label (ADR-0010)", () => {
 });
 
 describe("Regression tests", () => {
+  it("heals itself after the server restarts: no 'Reload', same person, missed messages appear (ADR-0008)", async () => {
+    // Bug (reported by 3XIA00, 2026-11-24): a deployed room left open showed "Disconnected.
+    // Reload the page to rejoin." Render's free server can restart or sleep, and browsers
+    // drop connections of frozen tabs; the page treated any drop as the end. Fixed: the page
+    // reconnects with backoff and resumes as the same participant; `joined` brings the history.
+    const roomId = await openRoomPage();
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Stayer" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+
+    // The server restarts (as Render's free tier may at any time) …
+    await act(async () => {
+      await app.close();
+      await startApp(port);
+    });
+    // … and a friend writes while the page is still reconnecting.
+    const friend = await app.rooms.addParticipant(roomId, "human", "Friend");
+    await app.rooms.postMessage(friend, "did you miss me?");
+
+    expect(await screen.findByText("did you miss me?", {}, { timeout: 15_000 })).toBeTruthy();
+    expect(screen.queryByText(/Reload the page/)).toBeNull();
+    await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 }); // usable again
+    const { rows } = await pool.query(
+      "SELECT count(*)::int AS n FROM participants WHERE room_id = $1 AND display_name = 'Stayer'",
+      [roomId],
+    );
+    expect(rows[0].n).toBe(1); // resumed, not joined twice
+  });
+
   it("updates the 'demo agent is resting' note live when the owner flips the switch (ADR-0009)", async () => {
     // Bug (reported by 3XIA00, 2026-11-30, screenshot agent_resting_notification): a room page
     // opened while the demo agent was off kept saying "resting" after the owner turned it on.

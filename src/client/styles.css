@@ -154,6 +154,11 @@ button.link {
   color: #c0392b;
 }
 
+button.continue {
+  width: 100%;
+  margin-bottom: 4px;
+}
+
 .header-actions {
   display: flex;
   gap: 16px;

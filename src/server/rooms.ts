@@ -64,6 +64,20 @@ export class RoomService {
     return { id, roomId, kind, displayName: name };
   }
 
+  /**
+   * Resume an existing human participant (ADR-0008): a page that reconnects, or a visitor who
+   * comes back to the room, continues as the same person instead of joining twice. Only a
+   * human participant of *this* room can be resumed; anything else returns null.
+   */
+  async resumeHuman(roomId: string, participantId: string): Promise<Participant | null> {
+    const { rows } = await this.#pool.query<{ display_name: string }>(
+      "SELECT display_name FROM participants WHERE id = $1 AND room_id = $2 AND kind = 'human'",
+      [participantId, roomId],
+    );
+    const row = rows[0];
+    return row ? { id: participantId, roomId, kind: "human", displayName: row.display_name } : null;
+  }
+
   /** Store a message and notify every subscriber of its room. */
   async postMessage(participant: Participant, body: string): Promise<ChatMessage> {
     const text = body.trim();

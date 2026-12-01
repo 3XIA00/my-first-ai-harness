@@ -308,7 +308,10 @@ function handleSocket(
     switch (event.type) {
       case "join": {
         if (participant) throw new RoomError("You have already joined a room.");
-        const joined = await rooms.addParticipant(event.roomId, "human", event.displayName);
+        // Resume the same person if the page says who it was (ADR-0008); otherwise a new
+        // participant. A resumed id must belong to a human in *this* room.
+        const resumed = event.participantId ? await rooms.resumeHuman(event.roomId, event.participantId) : null;
+        const joined = resumed ?? (await rooms.addParticipant(event.roomId, "human", event.displayName));
         // Subscribe *before* reading history, buffering live messages until history is
         // sent — otherwise a message posted between the two steps would be lost.
         const buffered: ChatMessage[] = [];
@@ -371,7 +374,11 @@ function parseClientEvent(text: string): ClientEvent {
   }
   const e = data as Record<string, unknown> | null;
   if (e?.type === "join" && typeof e.roomId === "string" && typeof e.displayName === "string") {
-    return { type: "join", roomId: e.roomId, displayName: e.displayName };
+    const pid = e.participantId;
+    // Participant ids are UUIDs; anything else is ignored (treated as a fresh join).
+    const participantId =
+      typeof pid === "string" && /^[0-9a-f-]{36}$/i.test(pid) ? pid : undefined;
+    return { type: "join", roomId: e.roomId, displayName: e.displayName, participantId };
   }
   if (e?.type === "send" && typeof e.body === "string") {
     return { type: "send", body: e.body };

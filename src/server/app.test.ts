@@ -174,6 +174,40 @@ describe("room server", () => {
   });
 });
 
+describe("resuming an identity (ADR-0008)", () => {
+  it("continues as the same participant when a page rejoins with its id, without adding a row", async () => {
+    const roomId = await createRoom();
+    const first = await TestClient.connect();
+    first.send({ type: "join", roomId, displayName: "Mina" });
+    const { participant } = await first.next("joined");
+    first.close();
+
+    const again = await TestClient.connect();
+    again.send({ type: "join", roomId, displayName: "Mina", participantId: participant.id });
+    expect((await again.next("joined")).participant.id).toBe(participant.id);
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM participants WHERE room_id = $1", [roomId]);
+    expect(rows[0].n).toBe(1);
+    again.close();
+  });
+
+  it("won't let an id from another room take over anyone: it becomes a new participant", async () => {
+    // Participant ids are as secret as room links, but a page must still never be able to
+    // become someone in a room that id doesn't belong to.
+    const [roomA, roomB] = [await createRoom(), await createRoom()];
+    const inA = await TestClient.connect();
+    inA.send({ type: "join", roomId: roomA, displayName: "Mina" });
+    const { participant } = await inA.next("joined");
+
+    const inB = await TestClient.connect();
+    inB.send({ type: "join", roomId: roomB, displayName: "Stranger", participantId: participant.id });
+    const joined = await inB.next("joined");
+    expect(joined.participant.id).not.toBe(participant.id);
+    expect(joined.participant.displayName).toBe("Stranger");
+    inA.close();
+    inB.close();
+  });
+});
+
 describe("cross-origin use (ADR-0007: page on GitHub Pages, server on Render)", () => {
   it("lets the Pages site create a room and read the answer", async () => {
     const res = await fetch(`http://${baseUrl}/api/rooms`, {

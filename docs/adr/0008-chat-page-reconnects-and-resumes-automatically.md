@@ -53,7 +53,7 @@ Chosen: **reconnect + resume**:
 ## Open question
 
 ### QST-RESUME-SCOPE: How long should the page remember who you are in a room?
-- Status: deferred — 3XIA00 (2026-11-24) left a room idle ~30 min with no disconnect, consistent with the probe; the drop looks occasional, so the fix waits for the next occurrence, which 3XIA00 will report. Revisit then.
+- Status: answered — B (this browser, per room), refined: when a link is opened, the page offers the remembered identity (if any) **alongside** the name box, so the visitor chooses to continue or start fresh. Answered 2026-12-01 while the fix was deferred; whether to build it now is open (see Observation log).
 - Why asking: To resume after a drop, the page must remember its participant id. Where it's stored decides what happens when your friend **closes the tab and opens the link again later**. Today they get the "Your name" prompt and become a new participant, and their earlier messages show as someone else's.
 - Need: pick a letter (or override — any shape answers)
 
@@ -66,12 +66,14 @@ Options:
 
 **B — This browser, per room.** *Rationale*: Phase 1 is a friend's private 1:1 room, and the natural way to come back to it is clicking the same link again, maybe tomorrow. B makes that feel like returning to a conversation instead of joining a stranger's. It also covers the case C misses: Chrome *discarding* a long-idle background tab, which reloads the page when you click back to it, plausibly part of what you saw. A covers that too, but not "closed the tab, came back later". *Confidence*: 0.7 — because B fits the 1:1-room model well, but shared computers (a friend using a lab machine) make "remembered" slightly surprising; the "Not you?" link is the mitigation. *If wrong*: if friends often use shared computers, this flips to **A**.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+B. I am thinking remember by broswer, so when you click a link, there will be exist identity showing(if any), but also the input box in case user want to use a new one.
 
 ---
 
 ## Observation log
+
+* **2026-12-01**: 3XIA00 answered QST-RESUME-SCOPE (B, with the "continue as X, or a new name" choice on opening a link). The disconnect itself hasn't recurred, so the ADR stays *proposed* until 3XIA00 decides to build it now or wait.
 
 * **2026-11-24, first report**: deployed room left unattended "definitely longer than 10 minutes", agent running but idle → "Disconnected". Time and cause not recorded.
 * **2026-11-24, second try**: room left ~30 min without sending anything → **no** disconnect. Together with the probe (20 min idle, no cut), idle time alone is not the trigger. Status stays *proposed*; the fix is built when it recurs.

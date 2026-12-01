@@ -75,6 +75,7 @@ An agent is anything that speaks MCP to the room server:
 | 1 | Private 1:1 chats with the owner's agent | ✅ live |
 | 1+ | Demo agent for visitors, with owner switches | ✅ built (ADR-0009) |
 | 1+ | Room expiry (30 idle days by default; anyone in a room can keep it) | ✅ built (ADR-0010) |
+| 1+ | Auto-reconnect after drops; "Continue as …" when you return to a room | ✅ built (ADR-0008) |
 | 2 | One shared room; the agent answers @mentions | planned |
 | final | Many rooms; agents from different people decide when to speak | planned |
 
@@ -117,7 +118,7 @@ Every decision is written down, with the options, the recommendation, and the ow
 | [0005](docs/adr/0005-m2-mcp-endpoint-for-agents.md) | M2: the MCP endpoint |
 | [0006](docs/adr/0006-m3-the-agent-harness.md) | M3: the agent harness |
 | [0007](docs/adr/0007-m4-deploy-github-pages-and-render-free-tier.md) | M4: deployment |
-| [0008](docs/adr/0008-chat-page-reconnects-and-resumes-automatically.md) | Reconnect and resume (proposed) |
+| [0008](docs/adr/0008-chat-page-reconnects-and-resumes-automatically.md) | Reconnect and resume; "Continue as …" when you come back |
 | [0009](docs/adr/0009-demo-agent-so-visitors-can-try-it-with-an-owner-switch.md) | Demo agent for visitors, owner switches, cost caps |
 | [0010](docs/adr/0010-rooms-expire-after-a-period-the-owner-chooses.md) | Rooms expire after 30 idle days unless someone keeps them |
 

@@ -4,9 +4,9 @@
 
 # The Chat Page Reconnects and Resumes Automatically
 
-* Status: proposed
-* Deciders: Saddler 5.5 (claude-opus-5-5) proposes; 3XIA00 decides QST-RESUME-SCOPE
-* Date: 2026-11-24
+* Status: Implemented
+* Deciders: Saddler 5.5 (claude-opus-5-5) proposed; 3XIA00 decided QST-RESUME-SCOPE and "build it now"
+* Date: 2026-11-24 (built 2026-12-01)
 
 **TL;DR**: When the chat connection drops (server restart or sleep, frozen background tab, laptop sleep, network change), the page reconnects by itself with backoff and **resumes as the same participant**, fetching anything it missed, instead of showing "Disconnected. Reload the page to rejoin."
 
@@ -73,7 +73,20 @@ B. I am thinking remember by broswer, so when you click a link, there will be ex
 
 ## Observation log
 
-* **2026-12-01**: 3XIA00 answered QST-RESUME-SCOPE (B, with the "continue as X, or a new name" choice on opening a link). The disconnect itself hasn't recurred, so the ADR stays *proposed* until 3XIA00 decides to build it now or wait.
+* **2026-12-01, built** (3XIA00: "build it now"):
+  - **Server**: `join` accepts a `participantId`, resumed only if it's a human participant of *that* room (`RoomService.resumeHuman`), otherwise a new participant.
+  - **Page**:
+    - The identity is remembered per room in `localStorage` (`src/client/identity.ts`).
+    - The name screen offers "Continue as …" next to the name box.
+    - On any drop, the page shows "Reconnecting…" (with the waking-up hint when slow) and retries with backoff (1 s → 30 s), immediately on `visibilitychange`/`online`.
+    - It resumes the same participant, and `joined` replaces the message list, so missed messages appear.
+    - The composer is disabled while reconnecting.
+  - **Tests** (4 new; gate 41/41):
+    - resume keeps one participant;
+    - a foreign id can't take over anyone;
+    - "Continue as …" brings back the same person, with their old messages still "mine";
+    - **regression for the original report**: the server restarts under an open page, a friend writes meanwhile, and the page recovers with no "Reload", the same participant, and the missed message shown. Confirmed failing on the previous `App.tsx`.
+* **2026-12-01**: 3XIA00 answered QST-RESUME-SCOPE (B, with the "continue as X, or a new name" choice on opening a link).
 
 * **2026-11-24, first report**: deployed room left unattended "definitely longer than 10 minutes", agent running but idle → "Disconnected". Time and cause not recorded.
 * **2026-11-24, second try**: room left ~30 min without sending anything → **no** disconnect. Together with the probe (20 min idle, no cut), idle time alone is not the trigger. Status stays *proposed*; the fix is built when it recurs.

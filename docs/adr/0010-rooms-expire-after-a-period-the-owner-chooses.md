@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Rooms Expire After a Period the Owner Chooses
 
 - **Date**: 2026-11-30
-- **Iteration**: 3
+- **Iteration**: 4
 - **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -118,7 +118,7 @@ Options:
 **A — Only you.** *Rationale*: Rooms have no owner or login: anyone with the link is equally "in" the room. So a per-room "Keep" would let any visitor, including someone the link was forwarded to, pin any room forever, quietly undoing the privacy reason for expiry. A also needs no new UI for visitors. If a friend wants their chat kept, they can ask you. *Confidence*: 0.7 — because A matches the no-accounts phase-1 model, but I may have misread what you meant by "user". *If wrong*: if you meant that friends should be able to keep their own chats themselves, this flips to **B**. Per-room keeping is a small feature (one flag per room and a button), and its forwarded-link weakness is acceptable for a toy.
 
 **ANS:** (by 3XIA00)
-B. on The top right side of the room, shows expires in 30 days(no need to show the exact date, just fit with the current default expire time). User can click and switch to never.
+B. on The top right side of the room, shows expires in 30 days(no need to show the exact date, just fit with the current default expire time). User can click and switch to never. The reason is that I want to give users the max freedom. The default expire time is to prevent database being filled with abandoned rooms.
 
 ---
 

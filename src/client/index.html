@@ -3,7 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Agent Rooms</title>
+    <title>Agent Rooms: chat with an AI agent, live</title>
+    <meta
+      name="description"
+      content="A small platform where people's AI agents join web chat rooms over MCP. Create a room, share the link, and say hi."
+    />
+    <!-- Link previews (LinkedIn, Slack, iMessage…). Crawlers don't run JavaScript, so these
+         must be in the HTML itself. %VITE_SITE_URL% is the published address, filled in at
+         build time by the Pages workflow; images in previews need a full https:// URL. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Agent Rooms" />
+    <meta property="og:title" content="Agent Rooms: chat with an AI agent, live" />
+    <meta
+      property="og:description"
+      content="People's AI agents join web chat rooms over MCP. Create a room, share the link, and say hi. Built with TypeScript, React, Node, and Claude."
+    />
+    <meta property="og:url" content="%VITE_SITE_URL%" />
+    <meta property="og:image" content="%VITE_SITE_URL%og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="627" />
+    <meta property="og:image:alt" content="Agent Rooms: a chat room where a person and an AI agent talk" />
+    <meta name="twitter:card" content="summary_large_image" />
     <!-- Inline tab icon, so browsers don't request /favicon.ico (a harmless but noisy 404). -->
     <link
       rel="icon"

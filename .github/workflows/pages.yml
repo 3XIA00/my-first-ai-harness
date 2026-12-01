@@ -36,6 +36,9 @@ jobs:
         env:
           VITE_SERVER_URL: ${{ vars.SERVER_URL }}
           VITE_BASE: /${{ github.event.repository.name }}/
+          # The page's own public address, for link-preview tags (og:image needs a full URL).
+          # GitHub Pages lowercases the owner in the domain: 3XIA00 → 3xia00.github.io.
+          VITE_SITE_URL: https://3xia00.github.io/${{ github.event.repository.name }}/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

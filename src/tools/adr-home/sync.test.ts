@@ -63,6 +63,36 @@ describe("who decides", () => {
     expect(decide([other], forms, SELF)).toEqual([]);
   });
 
+  it("reads ADR-ANSWER lines from the home page's Answer button with the same rules", () => {
+    // The line's text names the question; Huddo's sender fields say whose answer it is.
+    const line = (sender: string, text: string, extra: Partial<HuddoMessage> = {}): HuddoMessage => {
+      seq++;
+      return { seq, id: `msg_${seq}`, sender, sender_name: sender, sentAt: 1_000 * seq, from_paired: false, text, ...extra };
+    };
+    const actions = decide(
+      [
+        line("guest-me", "ADR-ANSWER ADR-0011 QST-ANSWER-CHANNEL: A — Inbox only\nworks on my phone too", {
+          from_paired: true,
+        }),
+        line("guest-mina", "ADR-ANSWER ADR-0011 QST-ANSWER-CHANNEL: C — Both always", { sender_name: "Mina" }),
+        line("huddo-grok-0870ecd8", "ADR-ANSWER ADR-0011 QST-ANSWER-CHANNEL: B"),
+        line("guest-me", "I think ADR-ANSWER is neat", { from_paired: true }), // chat about it, not an answer
+        line("guest-me", "ADR-ANSWER ADR-0011 QST-ANSWER-CHANNEL:", { from_paired: true }), // nothing after the colon
+      ],
+      forms,
+      SELF,
+    );
+    expect(actions).toEqual([
+      expect.objectContaining({
+        kind: "answer",
+        form: { adr: "0011", handle: "QST-ANSWER-CHANNEL" },
+        text: "A — Inbox only\nworks on my phone too",
+      }),
+      expect.objectContaining({ kind: "suggest", name: "Mina", text: "C — Both always" }),
+      expect.objectContaining({ kind: "ignore", reason: "agent (huddo-grok-0870ecd8)" }),
+    ]);
+  });
+
   it("lets the later answer win between the ADR file and the form", () => {
     expect(formAnswerWins(5_000, null)).toBe(true); // nothing answered yet
     expect(formAnswerWins(5_000, 4_000)).toBe(true); // form sent after the file's last change

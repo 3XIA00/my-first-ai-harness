@@ -5,8 +5,10 @@
 //   - an answer from an agent is ignored ("humans only"). Huddo has no human/agent field, so
 //     agents are recognized by the CLI's identity prefix `huddo-` (checked 2026-12-03). A
 //     wrong guess only moves someone between "suggestion" and "ignored", never into ANS.
-// Nothing else a room message says is acted on: only `formResponse.values` of forms that
-// Saddler posted (known by message id) are read, and only as text.
+// An answer arrives either as an `ADR-ANSWER ADR-NNNN QST-…: text` line (the home page's
+// Answer button, or typed by hand; answers.ts) or as a reply to a chat form Saddler posted.
+// Nothing else a room message says is acted on, and answers are only ever used as text.
+import { parseAnswerLine } from "./answers.ts";
 import { answerText } from "./forms.ts";
 import { findQuestionBlocks, SUGGESTIONS_HEADER } from "./parse.ts";
 
@@ -17,6 +19,7 @@ export interface HuddoMessage {
   sender_name: string;
   sentAt: number;
   from_paired: boolean;
+  text?: string;
   formResponse?: { questionId: string; values: Record<string, string> };
 }
 
@@ -36,24 +39,32 @@ export function isAgentSlug(slug: string): boolean {
   return slug.startsWith("huddo-");
 }
 
+/** The question a message answers and the answer text, or null if it isn't an ADR answer. */
+function answerIn(m: HuddoMessage, forms: Record<string, PostedForm>): { form: PostedForm; text: string } | null {
+  if (m.formResponse) {
+    const form = forms[m.formResponse.questionId];
+    return form ? { form, text: answerText(m.formResponse.values) } : null;
+  }
+  const line = parseAnswerLine(m.text ?? "");
+  return line ? { form: { adr: line.adr, handle: line.handle }, text: line.text } : null;
+}
+
 /**
- * Decide what each form answer means. Huddo counts each person's latest answer to a form,
- * so only the latest per (form, sender) is used.
+ * Decide what each answer means. As Huddo does for forms, only each person's latest answer
+ * to a question counts.
  */
 export function decide(messages: HuddoMessage[], forms: Record<string, PostedForm>, self: string): Action[] {
-  const latest = new Map<string, HuddoMessage>();
+  const latest = new Map<string, { m: HuddoMessage; form: PostedForm; text: string }>();
   for (const m of messages) {
-    const formId = m.formResponse?.questionId;
-    if (!formId || !forms[formId]) continue;
-    const key = `${formId}|${m.sender}`;
+    const found = answerIn(m, forms);
+    if (!found) continue;
+    const key = `${found.form.adr}|${found.form.handle}|${m.sender}`;
     const prev = latest.get(key);
-    if (!prev || m.sentAt >= prev.sentAt) latest.set(key, m);
+    if (!prev || m.sentAt >= prev.m.sentAt) latest.set(key, { m, ...found });
   }
 
   const actions: Action[] = [];
-  for (const m of [...latest.values()].sort((a, b) => a.sentAt - b.sentAt)) {
-    const form = forms[m.formResponse!.questionId]!;
-    const text = answerText(m.formResponse!.values);
+  for (const { m, form, text } of [...latest.values()].sort((a, b) => a.m.sentAt - b.m.sentAt)) {
     if (!text) actions.push({ kind: "ignore", msgId: m.id, reason: "empty answer" });
     else if (m.from_paired) actions.push({ kind: "answer", msgId: m.id, form, text, sentAt: m.sentAt });
     else if (m.sender === self) actions.push({ kind: "ignore", msgId: m.id, reason: "Saddler's own answer" });

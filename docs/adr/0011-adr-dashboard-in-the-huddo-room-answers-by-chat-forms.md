@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in the Huddo Room, Answers by Chat Forms
 
 - **Date**: 2026-12-03
-- **Iteration**: 4
+- **Iteration**: 5
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -110,6 +110,25 @@ A. If possible, I want the home page to be a dashboard that the list of adrs on 
 
 ---
 
+### QST-ANSWER-CHANNEL: Where do people answer open ADR questions in the room?
+- Status: unanswered
+- Why asking: Two ways to answer now exist. The **chat forms** (Iteration 3): for each open question, Saddler posts a chat message with a small form under it (option buttons, a details box, Submit). The **home page inbox** (3XIA00's idea, made possible by Iteration 4's probe): the answer box sits on the home page next to the question's full context, and the Answer button posts a structured `ADR-ANSWER …` line that Huddo credits to whoever clicked. Offering both would ask every question twice. **This question is itself answered through the inbox**, as the first live test (3XIA00, 2026-12-03: "for this one, we use the home page inbox as only source of answering").
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Inbox only**: answer on the home page; the chat-form code is removed. Typing an `ADR-ANSWER ADR-NNNN QST-…: …` line into the chat by hand stays accepted as a backup, since it carries the same server-side sender.
+- **B — Inbox, forms as backup**: the inbox is the normal way; Saddler posts chat forms only if the inbox stops working (e.g. Huddo changes the undocumented page API).
+- **C — Both always**: every open question gets an inbox entry and a chat form; people use whichever they like.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-03)
+
+**A — Inbox only.** *Rationale*: The inbox shows the whole question (options, recommendation, ADR context) where you answer it, while a form carries a 3,000-character summary. One place to answer means one answer per person to reconcile. The risk in A is the undocumented page API (Iteration 4); the hand-typed `ADR-ANSWER` line covers it without keeping a second code path alive. B keeps code we'd never exercise, so it would rot; C doubles every ask. *Confidence*: 0.7 — because the inbox is clearly the better answering surface, but it rests on an API Huddo hasn't promised. *If wrong*: if Huddo removes or changes `huddo.submit`'s announce, this flips to **B**.
+
+**ANS:** (by [name])
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
 ## Decision
 
 **Who decides** (QST-ANSWER-TRUST C, refined by 3XIA00: *"My intention was to demo this to my professor that his adrs4ai works well on huddo (which is a team work scenario)… only my answers decide… Others' answer would only be considered as 'suggestions for reference'."*):
@@ -179,6 +198,16 @@ A. If possible, I want the home page to be a dashboard that the list of adrs on 
 - Consequence: this Decision's "answering inside the home page isn't possible" is **overturned**. 3XIA00's design is buildable: an inbox on the home page, an Answer box per open question, and a structured, server-attributed chat line per answer. The trust rules stay as decided ("Who decides").
 - Risk: the in-page API is undocumented in a beta. If it changes, the chat forms and plain typed `ADR-ANSWER` messages keep working.
 - Outcome: Implemented (forms) → building the inbox awaits 3XIA00's go-ahead
+
+### Iteration 5 (2026-12-03)
+- Trigger: 3XIA00: *"make this an adr question so that we can test on huddo. But for this one, we use the home page inbox as only source of answering."*
+- Contributors: 3XIA00 (the question's framing, the test plan), Saddler 5.5 (QST-ANSWER-CHANNEL, the inbox build)
+- Changes:
+  - Minted QST-ANSWER-CHANNEL (forms vs inbox), to be answered **only** through the inbox; no chat form is posted for it.
+  - Built the inbox: when questions are open, the page opens on an Inbox panel with an answer box per question (option radios, a details box, an Answer button), also shown on each open question's own panel. Answer posts `ADR-ANSWER ADR-NNNN QST-…: text` via `huddo.submit(…, {announce})` (`src/tools/adr-home/answers.ts`).
+  - `sync` reads those lines with the same "Who decides" rules as form answers.
+  - Tests: 20 (Answer → the exact line the sync parses; the outside-Huddo fallback; lines from 3XIA00, a friend, an agent, and chat that merely mentions ADR-ANSWER).
+- Outcome: Implemented; QST-ANSWER-CHANNEL open, awaiting 3XIA00's answer in the room
 
 ---
 

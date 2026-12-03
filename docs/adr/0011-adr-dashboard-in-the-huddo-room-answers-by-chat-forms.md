@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in the Huddo Room, Answers by Chat Forms
 
 - **Date**: 2026-12-03
-- **Iteration**: 5
+- **Iteration**: 6
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -208,6 +208,16 @@ Options:
   - `sync` reads those lines with the same "Who decides" rules as form answers.
   - Tests: 20 (Answer → the exact line the sync parses; the outside-Huddo fallback; lines from 3XIA00, a friend, an agent, and chat that merely mentions ADR-ANSWER).
 - Outcome: Implemented; QST-ANSWER-CHANNEL open, awaiting 3XIA00's answer in the room
+
+### Iteration 6 (2026-12-03)
+- Trigger: 3XIA00 tried to answer in the room: *"I clicked on the answer on both page but nothing happened"*, plus two remarks: *"we only need the huddo_adr2.png page"* (a separate inbox page repeated a shorter copy of the question), and an "Other" choice is needed *"just in case I have different ideas than your suggested ones"*. 3XIA00 also named QST-ANSWER-CHANNEL **the demo ADR question**.
+- Contributors: 3XIA00 (bug report with screenshots, layout ruling), Saddler 5.5 (diagnosis, fix, regression test)
+- **The bug**: Huddo shows the home in a sandboxed iframe. A sandbox without `allow-forms` blocks a form's submission *before* the submit event fires, and the Answer button was a `<form>` submit button listening for "submit", so it silently did nothing. jsdom has no sandbox, so Iteration 5's tests passed. Diagnosis from the HTML standard's submission algorithm; a headless reproduction attempt didn't produce readable output, so the live re-test in the room is the confirmation.
+- Changes:
+  - Answer is a plain button with a click handler (no form). A regression test swallows every submit event, as the sandbox does; it fails on the Iteration 5 code and passes now.
+  - One page per question: the separate Inbox page is gone; "Inbox: N open questions" opens the first open question's own page, whose answer box is the only one.
+  - An "Other: my own answer" choice; picking it sends only the written text (a picked letter can't be unpicked otherwise).
+- Outcome: Implemented; QST-ANSWER-CHANNEL still open, for 3XIA00 to answer in the room
 
 ---
 

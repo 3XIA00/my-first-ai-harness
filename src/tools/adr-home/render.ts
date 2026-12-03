@@ -114,20 +114,26 @@ function bylineBox(kind: "rec" | "ans", b: Byline): string {
  * chat line (answers.ts) posted with huddo.submit's `announce`, which Huddo credits to the
  * person who clicked.
  */
-function answerBox(adr: Adr, q: Question, where: string): string {
-  const group = `ans-${where}-${adr.number}-${q.slug}`;
-  const options = q.options
-    .filter((o) => o.letter)
-    .map((o) => {
-      const label = `${o.letter} — ${plain(o.name)}`;
-      return `<label class="pick"><input type="radio" name="${group}" value="${escapeHtml(label)}"> ${escapeHtml(label)}</label>`;
-    })
-    .join("");
-  return `<form class="answer-box" data-adr="${adr.number}" data-qst="${escapeHtml(q.handle)}">
+function answerBox(adr: Adr, q: Question): string {
+  const group = `ans-${adr.number}-${q.slug}`;
+  const radio = (value: string, label: string, extra = "") =>
+    `<label class="pick"><input type="radio" name="${group}" value="${escapeHtml(value)}"${extra}> ${escapeHtml(label)}</label>`;
+  const lettered = q.options.filter((o) => o.letter);
+  // "Other" so a different idea needn't ride on a letter: a radio can't be unchecked once
+  // picked (3XIA00: "just in case I have different ideas than your suggested ones").
+  const options = lettered.length
+    ? lettered.map((o) => radio(`${o.letter} — ${plain(o.name)}`, `${o.letter} — ${plain(o.name)}`)).join("") +
+      radio("", "Other: my own answer (write it below)", ' class="other"')
+    : "";
+  // A <div> and a plain button, not a <form>: Huddo shows the page in a sandboxed iframe, and
+  // a sandbox without allow-forms blocks form submission before the submit event fires, so a
+  // form-based Answer button silently did nothing (3XIA00, 2026-12-03; regression test in
+  // render.test.ts).
+  return `<div class="answer-box" data-adr="${adr.number}" data-qst="${escapeHtml(q.handle)}">
 ${options ? `<div class="picks">${options}</div>` : ""}
 <textarea name="details" rows="3" maxlength="${ANSWER_MAX - 200}" placeholder="${options ? "Details, or your own answer (optional if you picked an option)" : "Your answer"}"></textarea>
-<div class="answer-row"><button type="submit">Answer →</button><span class="answer-status" role="status"></span></div>
-</form>`;
+<div class="answer-row"><button type="button" class="answer-send">Answer →</button><span class="answer-status" role="status"></span></div>
+</div>`;
 }
 
 function questionPanel(adr: Adr, q: Question, index: number, hidden: boolean): string {
@@ -135,7 +141,7 @@ function questionPanel(adr: Adr, q: Question, index: number, hidden: boolean): s
   const answer = q.answer
     ? bylineBox("ans", q.answer)
     : q.state === "open"
-      ? `<div class="box ans pending"><span class="byline">Waiting for 3XIA00</span><p>Not answered yet. Anyone may answer here; it's posted to the chat under your name. 3XIA00's answer decides, and other people's answers are kept as suggestions.</p>${answerBox(adr, q, "detail")}</div>`
+      ? `<div class="box ans pending"><span class="byline">Waiting for 3XIA00</span><p>Not answered yet. Anyone may answer here; it's posted to the chat under your name. 3XIA00's answer decides, and other people's answers are kept as suggestions.</p>${answerBox(adr, q)}</div>`
       : "";
   const options = q.options.length
     ? `<h3>Options</h3><ul class="options">${q.options
@@ -183,34 +189,13 @@ ${list}
 </section>`;
 }
 
-/** The inbox: every open question with its answer box, the page's start when any are open. */
-function inboxPanel(open: Array<{ a: Adr; q: Question }>, hidden: boolean): string {
-  const items = open
-    .map(({ a, q }) => {
-      const pick = q.recommendations.at(-1)?.body.match(/^\*\*([^*]+)\*\*/)?.[1];
-      return `<article class="inbox-item">
-<div class="badges"><a class="badge" href="#${adrPanelId(a)}" data-target="${adrPanelId(a)}">ADR-${a.number}</a><span class="muted">${escapeHtml(q.handle)}</span></div>
-<h3><a href="#${questionPanelId(a, q)}" data-target="${questionPanelId(a, q)}">${inline(q.title)}</a></h3>
-${q.whyAsking ? `<p class="muted">${inline(q.whyAsking)}</p>` : ""}
-${pick ? `<p><strong>Saddler recommends:</strong> ${inline(pick)} <a href="#${questionPanelId(a, q)}" data-target="${questionPanelId(a, q)}">Options and reasoning →</a></p>` : ""}
-${answerBox(a, q, "inbox")}
-</article>`;
-    })
-    .join("\n");
-  return `<section class="panel" id="inbox"${hidden ? " hidden" : ""}>
-<div class="eyebrow">Inbox · ${open.length} open question${open.length === 1 ? "" : "s"}</div>
-<p class="muted">Your answer is posted to the chat under your name. 3XIA00's answer decides; other people's answers are kept as suggestions.</p>
-${items}
-</section>`;
-}
-
 function overviewPanel(adrs: Adr[], openCount: number, hidden: boolean): string {
   const total = adrs.reduce((n, a) => n + a.questions.length, 0);
   return `<section class="panel" id="overview"${hidden ? " hidden" : ""}>
 <div class="eyebrow">Design record</div>
 <h2>Agent Rooms: how it was decided</h2>
 <div class="ask"><p>Every design decision for <strong>Agent Rooms</strong> (3XIA00's first AI harness) is an ADR: the question, the options, the agent's recommendation, and the human's answer. ${adrs.length} ADRs, ${total} questions, ${openCount} open right now.</p>
-<p>Pick an ADR or a question from the list. Open questions wait in the inbox at the top of the list: anyone may answer there, <strong>3XIA00's answer decides</strong>, and other people's answers are kept as suggestions.</p></div>
+<p>Pick an ADR or a question from the list. "Inbox" at the top of the list jumps to the open questions: anyone may answer them on their own page, <strong>3XIA00's answer decides</strong>, and other people's answers are kept as suggestions.</p></div>
 </section>`;
 }
 
@@ -221,7 +206,10 @@ export interface RenderOptions {
 
 export function renderHome(adrs: Adr[], opts: RenderOptions = {}): string {
   const open = adrs.flatMap((a) => a.questions.filter((q) => q.state === "open").map((q) => ({ a, q })));
-  const initial = open.length ? "inbox" : "overview";
+  // One page per question (3XIA00, 2026-12-03: "we only need the huddo_adr2.png page"): the
+  // inbox is the first open question's own page, not a separate list.
+  const first = open[0];
+  const initial = first ? questionPanelId(first.a, first.q) : "overview";
 
   const tree = adrs
     .map((adr) => {
@@ -242,14 +230,13 @@ export function renderHome(adrs: Adr[], opts: RenderOptions = {}): string {
     .join("\n");
 
   const panels = [
-    ...(open.length ? [inboxPanel(open, false)] : []),
     overviewPanel(adrs, open.length, initial !== "overview"),
     ...adrs.map((a) => adrPanel(a, true)),
     ...adrs.flatMap((a) => a.questions.map((q, i) => questionPanel(a, q, i, questionPanelId(a, q) !== initial))),
   ].join("\n");
 
   const summary = open.length
-    ? `<a class="node summary" href="#inbox" data-target="inbox"><span class="mark open">?</span>Inbox: ${open.length} open question${open.length === 1 ? "" : "s"}</a>`
+    ? `<a class="node summary" href="#${initial}" data-target="${initial}"><span class="mark open">?</span>Inbox: ${open.length} open question${open.length === 1 ? "" : "s"}</a>`
     : `<a class="node summary" href="#overview" data-target="overview"><span class="mark answered">✓</span>No open questions</a>`;
 
   return `<!doctype html>
@@ -306,8 +293,6 @@ h3{font-size:15px;margin:18px 0 6px}
 .status-note{color:var(--muted)}
 .muted{color:var(--muted)}
 .qlist{list-style:none;padding:0}.qlist a{display:flex;gap:8px;text-decoration:none;color:var(--text);padding:3px 0}
-.inbox-item{border:1px solid var(--line);border-radius:6px;padding:12px 18px;margin:16px 0;background:var(--panel)}
-.inbox-item h3{font-size:18px;margin:4px 0 8px}.inbox-item h3 a{color:var(--text);text-decoration:none}
 .answer-box{margin-top:10px}
 .picks{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
 .pick{display:flex;gap:8px;align-items:baseline;cursor:pointer}
@@ -344,15 +329,13 @@ ${panels}
   }
   // Answer → an ADR-ANSWER chat line (answers.ts), posted with huddo.submit's announce so
   // Huddo credits it to whoever clicked. The saved data itself isn't trusted (no author).
-  document.addEventListener("submit",function(e){
-    var f=e.target.closest(".answer-box");
-    if(!f)return;
-    e.preventDefault();
+  function send(f){
     var status=f.querySelector(".answer-status");
     var picked=f.querySelector("input[type=radio]:checked");
     var details=f.querySelector("textarea").value.trim();
-    var text=picked?(details?picked.value+"\\n"+details:picked.value):details;
-    if(!text){status.textContent="Pick an option or write an answer first.";return;}
+    var choice=picked?picked.value:"";
+    var text=choice?(details?choice+"\\n"+details:choice):details;
+    if(!text){status.textContent=picked?"Write your answer in the box first.":"Pick an option or write an answer first.";return;}
     var line=${JSON.stringify(ANSWER_PREFIX)}+" ADR-"+f.getAttribute("data-adr")+" "+f.getAttribute("data-qst")+": "+text;
     var h=window.huddo;
     if(!h||typeof h.submit!=="function"){status.textContent="Open this page inside the Huddo room to answer, or type this into the chat: "+line;return;}
@@ -370,8 +353,10 @@ ${panels}
     }).catch(function(err){
       status.textContent="Not sent ("+(err&&err.message||err)+"). You can type this into the chat instead: "+line;
     }).then(function(){button.disabled=false;});
-  });
+  }
   document.addEventListener("click",function(e){
+    var answer=e.target.closest(".answer-send");
+    if(answer){send(answer.closest(".answer-box"));return;}
     var t=e.target.closest("[data-target]");
     if(!t)return;
     if(t.tagName==="A")e.preventDefault();

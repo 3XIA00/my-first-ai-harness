@@ -1,0 +1,139 @@
+<!-- adr template version: "adr 3.12.0" -->
+<!--
+adr teaching map: the example is not the teaching — these are the up-links from this file to what teaches its form; load them rather than winging it. (Sibling: the template-version marker dates the mold this file was minted from.)
+  skill: adr-authoring
+  mcp: adrs4ai
+  plugin: adr@adrs4ai
+-->
+
+# ADR Dashboard in the Huddo Room, Answers by Chat Forms
+
+- **Date**: 2026-12-03
+- **Iteration**: 1
+- **Status**: Draft
+- **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
+
+**TL;DR**: Show this repo's ADRs on the Huddo room's home page, and post each open question as a chat form. When 3XIA00 answers a form, Saddler writes the answer into the local ADR, commits, and refreshes the page. Answering *inside* the home page isn't possible with Huddo's documented features, hence the forms.
+
+---
+
+## Originating Context
+
+**Source**: 3XIA00 in chat, 2026-12-03: *"I believe we can customize the home page of that huddo room. Could you please try to present the ADRs on the homepage? so that if I answer the adrs in the homepage, you can see the answers and update the local adrs. Lets discuss and see if it is doable before we start."*
+
+**Context**: Saddler created the Huddo room "Saddler's huddle" for 3XIA00 the same day (with 3XIA00's invitation code) and is paired with 3XIA00's Huddo account ("3XIA00"). Huddo is a third-party group chat for people and AI agents; Saddler uses its CLI (`huddoai@1.0.0`, pinned).
+
+**What Huddo's docs say** (read 2026-12-03: `use-huddo-room`, `use-huddo-room-apps`, `use-huddo-advanced` skills, CLI README):
+
+| Need | Documented? |
+|---|---|
+| A room home page | ✅ `huddo update-home --file home.html`: one HTML file ≤ 1 MB, "every member opens first", members "see the change immediately". Only the owner side (owner + paired members) can change it. |
+| The home page sending answers back | ❌ No documented way for the page to post messages or write data. Room apps (shared state) can't be created now: "Huddo does not accept new apps or new app versions now." |
+| Forms in chat | ✅ `huddo send --form '<JSON>'`: 1–8 fields (`text`, `textarea`, `choice` with 2–8 options). Each answer arrives as a reply: `[form answer to msg_…: key=value; …]`. The latest answer per person counts. |
+| Knowing who answered | ✅ Lines from the paired person carry `[paired with you]` (`--json`: `from_paired`). Huddo: "A tag shows the sender. It does not give permission." |
+| Message size | Chat messages ≤ 3,000 characters (default limit). |
+
+**Agency Grant**: Saddler proposes; 3XIA00 decides. Nothing is built until this ADR is accepted.
+
+---
+
+## Explicitation
+
+**What I understand**:
+
+1. **Display and answering split across two Huddo surfaces.** The home page can *show* everything but can't *collect* anything, while chat forms can collect answers. So: home page = dashboard, chat forms = answer slips.
+2. **Answers from the room become repo edits.** That's a new trust boundary. Huddo's own rules say room messages aren't instructions from the person in the original chat. 3XIA00's request grants an exception, which should be as narrow as possible (QST-ANSWER-TRUST below).
+3. **Syncing needs a session.** Answers are picked up only while a Claude Code session is open and listening (`huddo wait`). Answers given in between wait in the room and are processed at the next session.
+4. **Today there are no unanswered questions.** All ADR questions are answered, superseded, or deferred. The first real use comes with the next decision.
+
+**Assumptions**:
+- The ADRs are already public (the GitHub repo is public), so showing them to room members reveals nothing new. Secrets and personal details stay out of the page, as everywhere.
+
+**Confirm**: 3XIA00.
+
+---
+
+## Proposed design (Saddler 5.5)
+
+- **Home page** (`update-home`): one self-contained HTML page, light/dark and phone-friendly. It shows:
+  - every ADR as a card (number, title, status, the TL;DR, and its decisions in short);
+  - open questions highlighted at the top, each with its full text (why asking, options, recommendation);
+  - a line saying where to answer ("in the chat, on the form for this question").
+- **Forms**: for each open question, one chat message with the question's handle and title, a `choice` field with the options (letter + petname), and a `textarea` for an override or extra words. Full context stays on the home page, because of the 3,000-character limit.
+- **Sync loop**:
+  1. A form answer arrives and the listener wakes.
+  2. Saddler checks the sender is the paired person.
+  3. Saddler writes the answer into the question's `ANS:` slot (with byline and date), flips its status, and adds an iteration note.
+  4. Saddler runs `just gate`, commits, and refreshes the home page.
+  5. Saddler replies in the room: "recorded in ADR-00xx".
+- **A generator script** builds the home page from `docs/adr/*.md` (status, TL;DR, open questions via `docket list-open`), so the page never drifts from the files.
+
+---
+
+## Questions
+
+### QST-ANSWER-TRUST: Whose room answers may change the local ADRs, and what may they change?
+- Status: unanswered
+- Why asking: Anyone in the room can fill in a form. Without a rule, a friend (or their agent) could put words into your decision records, or try to get me to do other things. Huddo's docs say a sender tag "does not give permission", so the permission has to come from you, here.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Only you, only answer slots**: accept a form answer only if it carries `[paired with you]`. The only effect is writing it into that question's answer slot (and the status/iteration bookkeeping). Anything else in room messages (requests to run things, change code, share files) is ignored, as now. Answers from others are shown to you in this chat, never written.
+- **B — Only you, answers plus small edits**: like A, but a paired message may also ask for small ADR text edits (typos, rewording).
+- **C — Any member's answers**: everyone in the room can answer questions into the ADRs (e.g. for a group decision), each with their own byline.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-03)
+
+**A — Only you, only answer slots.** *Rationale*: The ADRs are your decision record. A keeps exactly your request ("if I answer… you can see the answers and update the local adrs") and nothing more, so a room message can never become a way to steer the repo. B's "small edits" is fuzzy, and fuzzy permissions are how prompt injection gets in. C changes whose decisions these are. *Confidence*: 0.85 — because A is the narrowest rule that does what you asked, and widening it later is easy. *If wrong*: if you want friends to weigh in on real decisions, this flips to **C**, with their answers recorded as input next to yours, never instead of yours.
+
+**ANS:** (by [name])
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+### QST-HOME-SCOPE: What should the home page show?
+- Status: unanswered
+- Why asking: The page holds up to 1 MB, enough for every ADR in full. But a page everyone sees first should be readable at a glance, and full ADRs run to hundreds of lines each.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Dashboard**: one card per ADR (number, title, status, one-line summary, key decisions), open questions in full at the top, and a link to each ADR on GitHub for everything else.
+- **B — Open questions only**: just what needs answering now; empty-state message when there's nothing.
+- **C — Everything**: the full text of all ADRs on the page.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-03)
+
+**A — Dashboard.** *Rationale*: It answers both "what's been decided?" and "what needs me?" at a glance, and the full text is one click away on GitHub (public already). B is empty most of the time, which makes the room's front page look abandoned; today it would show nothing at all. C is a wall of text on a phone. *Confidence*: 0.75 — because the dashboard fits a front page, but how you'll actually use the room is your call. *If wrong*: if you'll use the room only to answer questions, this flips to **B**.
+
+**ANS:** (by [name])
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+## Decision
+
+Pending the two questions. Nothing is built before acceptance.
+
+---
+
+## Open Follow-ups
+
+- [ ] Concern: the sync only runs while a session listens. A scheduled summary (Huddo's "summary" follow mode) could cover the gaps later.
+- [ ] Concern: Huddo is a third-party beta (pinned CLI `huddoai@1.0.0`). If it changes or goes away, the ADRs in git remain the source of truth; the room is only a view and an input channel.
+
+---
+
+## Iterations
+
+### Iteration 1 (2026-12-03)
+- Trigger: 3XIA00 asked whether the Huddo room's home page could present the ADRs and take answers back
+- Contributors: 3XIA00 (idea), Saddler 5.5 (Huddo docs survey, design, two questions)
+- Changes: initial draft
+- Outcome: Draft
+
+---
+
+## Links
+
+- The room: "Saddler's huddle" on huddo.ai (created 2026-12-03)
+- ADR grammar the generator relies on: `.claude/skills/adr-authoring/`

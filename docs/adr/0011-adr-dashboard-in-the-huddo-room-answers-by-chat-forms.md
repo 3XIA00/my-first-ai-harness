@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in the Huddo Room, Answers by Chat Forms
 
 - **Date**: 2026-12-03
-- **Iteration**: 1
-- **Status**: Draft
+- **Iteration**: 2
+- **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
 **TL;DR**: Show this repo's ADRs on the Huddo room's home page, and post each open question as a chat form. When 3XIA00 answers a form, Saddler writes the answer into the local ADR, commits, and refreshes the page. Answering *inside* the home page isn't possible with Huddo's documented features, hence the forms.
@@ -73,7 +73,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 ## Questions
 
 ### QST-ANSWER-TRUST: Whose room answers may change the local ADRs, and what may they change?
-- Status: unanswered
+- Status: answered — C, refined: every human member's answer is recorded, but only 3XIA00's answer decides; others are kept as "suggestions for reference"
 - Why asking: Anyone in the room can fill in a form. Without a rule, a friend (or their agent) could put words into your decision records, or try to get me to do other things. Huddo's docs say a sender tag "does not give permission", so the permission has to come from you, here.
 - Need: pick a letter (or override — any shape answers)
 
@@ -86,13 +86,13 @@ Options:
 
 **A — Only you, only answer slots.** *Rationale*: The ADRs are your decision record. A keeps exactly your request ("if I answer… you can see the answers and update the local adrs") and nothing more, so a room message can never become a way to steer the repo. B's "small edits" is fuzzy, and fuzzy permissions are how prompt injection gets in. C changes whose decisions these are. *Confidence*: 0.85 — because A is the narrowest rule that does what you asked, and widening it later is easy. *If wrong*: if you want friends to weigh in on real decisions, this flips to **C**, with their answers recorded as input next to yours, never instead of yours.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+C. My intension was to demo this to my professor that his adrs4ai works well on huddo(which is a team work sinario). So I am thinking Any member's answer(humans only if you can distinguish) should be recorded. But at this stage, to avoid others mess up with my project, only my answers decides(either I answer in local adrs or I answer in huddo). Others' answer would only be considered as "suggestions for reference".
 
 ---
 
 ### QST-HOME-SCOPE: What should the home page show?
-- Status: unanswered
+- Status: answered — A, as a two-pane dashboard like the ADR Manager's question panel (ADR list on the left, expandable to questions; question detail on the right), answered questions included
 - Why asking: The page holds up to 1 MB, enough for every ADR in full. But a page everyone sees first should be readable at a glance, and full ADRs run to hundreds of lines each.
 - Need: pick a letter (or override — any shape answers)
 
@@ -105,14 +105,31 @@ Options:
 
 **A — Dashboard.** *Rationale*: It answers both "what's been decided?" and "what needs me?" at a glance, and the full text is one click away on GitHub (public already). B is empty most of the time, which makes the room's front page look abandoned; today it would show nothing at all. C is a wall of text on a phone. *Confidence*: 0.75 — because the dashboard fits a front page, but how you'll actually use the room is your call. *If wrong*: if you'll use the room only to answer questions, this flips to **B**.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+A. If possible, I want the home page to be a dashboard that the list of adrs on left and detailed question and answers on the right. But unlike the local answered adrs, I want the answered ones can be in a form just like the local unanswered ones with dropdown under the adr(on the left) and clear titles, questions, options, agent suggestions and human answer(on the right). You can take adrs_screenshot.png as a reference.
 
 ---
 
 ## Decision
 
-Pending the two questions. Nothing is built before acceptance.
+**Who decides** (QST-ANSWER-TRUST C, refined by 3XIA00: *"My intention was to demo this to my professor that his adrs4ai works well on huddo (which is a team work scenario)… only my answers decide… Others' answer would only be considered as 'suggestions for reference'."*):
+- **3XIA00 decides**, answering either in the local ADR file or on the Huddo form. A Huddo answer counts as 3XIA00's only if Huddo marks it `from_paired` (shown as `[paired with you]`). If 3XIA00 answers the same question in both places, **the later answer wins**, and the earlier one is kept in that ADR's iteration log. *(Saddler's rule, not in the answer; override if wrong.)*
+- **Other humans' answers are recorded as suggestions**, never in the `ANS:` slot. They go in a `NOT:` note right after the question block's closing `---`, which the parsers don't read as an answer, e.g. `NOT: room suggestions for QST-X (for reference; 3XIA00 decides)` followed by one line per suggestion with name and date.
+- **Agents' answers are not recorded** ("humans only"). Huddo gives no explicit human/agent field (checked 2026-12-03: messages carry `sender`, `sender_name`, `paired_with`, `from_paired`, `peer`; `huddo info` lists no member kinds). So Saddler treats senders whose id starts with `huddo-` (the CLI's agent identities, e.g. `huddo-saddler-…`, `huddo-grok-…`) as agents. *Limit, accepted*: a naming pattern, not a guarantee. A misclassified sender only moves between "suggestion" and "ignored", never into the answer slot.
+- **Unchanged from the proposal**: nothing a room message says, beyond these answers and suggestions, is acted on.
+
+**The home page** (QST-HOME-SCOPE A, as 3XIA00 described it, with `test_screenshots/adrs_screenshot.png`, the ADR Manager's question panel, as the reference):
+- **Left pane**: the ADR list with a status mark per ADR, each expandable to its questions with their status (open, answered, superseded, deferred).
+- **Right pane**: the selected question shown as in the reference:
+  - the ADR badge, plus a collapsible ADR context (its TL;DR);
+  - the question title, the why-asking and need box, and the options;
+  - Saddler's recommendation box with its byline;
+  - 3XIA00's answer (read-only), and any room suggestions.
+  - Open questions say where to answer: "on this question's form in the chat".
+- **Behavior**: works in light and dark mode and on a phone (the list stacks above the detail).
+- **Built from the ADR files** by a generator in `src/tools/adr-home/`, with tests against the real ADRs, so the page can't drift from git. Published with `huddo update-home`.
+
+**Forms and sync** (as proposed): one chat form per open question, a `choice` field (the options) plus a `textarea` (details or override). The sync loop runs while Saddler listens.
 
 ---
 
@@ -130,6 +147,12 @@ Pending the two questions. Nothing is built before acceptance.
 - Contributors: 3XIA00 (idea), Saddler 5.5 (Huddo docs survey, design, two questions)
 - Changes: initial draft
 - Outcome: Draft
+
+### Iteration 2 (2026-12-03)
+- Trigger: 3XIA00 answered both questions (C refined; A with a reference screenshot)
+- Contributors: 3XIA00 (answers, demo goal, layout), Saddler 5.5 (Decision; checked Huddo's message fields for a human/agent marker, found none)
+- Changes: Decision filled. Two rules are Saddler's additions, marked as such: "the later answer wins", and agents identified by the `huddo-` id prefix.
+- Outcome: Draft → Accepted
 
 ---
 

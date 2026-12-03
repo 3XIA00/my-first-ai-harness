@@ -6,14 +6,16 @@ adr teaching map: the example is not the teaching — these are the up-links fro
   plugin: adr@adrs4ai
 -->
 
-# ADR Dashboard in the Huddo Room, Answers by Chat Forms
+# ADR Dashboard in a Huddo Team Room (Teamwork Process)
 
 - **Date**: 2026-12-03
-- **Iteration**: 7
+- **Iteration**: 8
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
-**TL;DR**: Show this repo's ADRs on the Huddo room's home page, and post each open question as a chat form. When 3XIA00 answers a form, Saddler writes the answer into the local ADR, commits, and refreshes the page. Answering *inside* the home page isn't possible with Huddo's documented features, hence the forms.
+**TL;DR**: This repo's ADRs are shown on the home page of a Huddo team chat room. People answer open questions there (an Answer button posts an `ADR-ANSWER` line that Huddo credits to whoever clicked). Saddler writes 3XIA00's answers into the ADR files and keeps other humans' as suggestions, then commits and refreshes the page. (The title and file name were first "Answers by Chat Forms"; chat forms became the dormant backup in Iteration 7.)
+
+> **Scope: teamwork process, not part of Agent Rooms.** This ADR is about *how we work as a team*: a demo of the ADR method in a shared chat room (3XIA00's goal: show the professor that ADRs4AI works in a teamwork scenario). Its tool, `src/tools/adr-home/`, is separate from the product, and nothing in Agent Rooms' server, page, or agent uses it.
 
 ---
 
@@ -130,6 +132,25 @@ B. For now, only B, but leave the froms as backup in case we might need that in 
 
 ---
 
+### QST-ANSWER-TYPOS: If an answer has a typo, should it be fixed when it's saved to the local ADR?
+- Status: unanswered
+- Why asking: The first answer given in the room (QST-ANSWER-CHANNEL, just above) reads "leave the froms as backup", which means *forms*. Today the sync writes answers exactly as typed, and the Decision section restates them in Saddler's words. An answer is the record of what a person said under their byline, but ADRs are also read by outsiders (the professor, the public GitHub repo), where typos look careless. This is the demo question for the room (3XIA00, 2026-12-03), answered from the home page.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Keep it verbatim**: the answer slot keeps exactly what was typed, typos included. Readers get a clean version from the Decision section, which Saddler writes in its own words.
+- **B — Fix spelling, with a visible note**: Saddler corrects obvious misspellings only (never words that could change the meaning) and adds a note to the iteration log listing each change, e.g. "froms → forms".
+- **C — Ask before fixing**: Saddler saves the answer verbatim, then replies in the room proposing the corrected text; it's changed only if the person who answered confirms.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-03)
+
+**A — Keep it verbatim.** *Rationale*: The answer slot is the one place in an ADR that holds the decider's own words, under their name. If Saddler edits them, a reader can no longer tell what the person actually said. "Obvious" fixes can also flip meaning ("now" ↔ "not", "can" ↔ "can't"), and Huddo answers arrive while nobody's watching the edit. Typos don't affect the parsers, and the Decision section already gives readers a clean restatement. B is a reasonable middle ground, but it puts Saddler's judgment inside someone else's quote. C keeps the words authentic, but it costs a round trip for every typo. *Confidence*: 0.65 — because authenticity points to A, but how polished the public ADRs should look is a matter of taste. *If wrong*: if the ADRs are mainly read by outsiders and polish matters more than verbatim records, this flips to **B**.
+
+**ANS:** (by [name])
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
 ## Decision
 
 **Who decides** (QST-ANSWER-TRUST C, refined by 3XIA00: *"My intention was to demo this to my professor that his adrs4ai works well on huddo (which is a team work scenario)… only my answers decide… Others' answer would only be considered as 'suggestions for reference'."*):
@@ -231,6 +252,15 @@ B. For now, only B, but leave the froms as backup in case we might need that in 
   3. Saddler's listener woke; `npm run adr-home -- sync` classified it as 3XIA00's answer, and `docket answer --apply` wrote the ANS (byline "3XIA00, via the Huddo room, 2026-12-03") and flipped the status.
   4. Saddler added the status annotation, this Decision entry and this iteration, ran the gate, committed, republished the page, and replied in the room.
 - Outcome: Implemented; no open questions
+
+### Iteration 8 (2026-12-03)
+- Trigger: 3XIA00: *"push to github but clearly cite that these adrs are related to team work not related to the project itself. The demo adr would be: if there is a typo in the answer, should we fix it when saving to local."*
+- Contributors: 3XIA00 (scope ruling, the demo question), Saddler 5.5 (labels, QST-ANSWER-TYPOS)
+- Changes:
+  - Labeled as teamwork process, not part of Agent Rooms: a scope note under the TL;DR, a separate "Teamwork process" section in the README's ADR index (and out of the product status table), and a paragraph in ATTRIBUTION.md.
+  - Title and TL;DR brought up to date: answers now come from the home page, and chat forms are the backup.
+  - Minted QST-ANSWER-TYPOS as the demo question, to be answered from the room's home page.
+- Outcome: Implemented; QST-ANSWER-TYPOS open
 
 ---
 

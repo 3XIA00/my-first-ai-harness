@@ -65,11 +65,17 @@ this repo modified, and how:
 **Build and deployment**: `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `.github/workflows/pages.yml`, `.node-version`, `.tool-versions`, `.gitattributes`
 
 **Design record**:
-- ADRs [0001](docs/adr/0001-harness-scope-what-are-we-building.md)–[0008](docs/adr/0008-chat-page-reconnects-and-resumes-automatically.md) (written in the template's ADR format)
+- ADRs [0001](docs/adr/0001-harness-scope-what-are-we-building.md)–[0010](docs/adr/0010-rooms-expire-after-a-period-the-owner-chooses.md) (written in the template's ADR format)
 - the vignette [*The Stub That Agreed With the Bug*](docs/vignettes/2026-11-19-the-stub-that-agreed-with-the-bug.md)
 - [`docs/TECHNICAL-DEBT.md`](docs/TECHNICAL-DEBT.md)
 - `scripts/ephemeral/` (diagnostic scripts)
 - this file and the [README](README.md)
+
+**Teamwork process, not part of Agent Rooms**: ADR
+[0011](docs/adr/0011-adr-dashboard-in-the-huddo-room-answers-by-chat-forms.md) and its tool
+`src/tools/adr-home/` show this repo's ADRs in a [Huddo](https://huddo.ai) team chat room and
+write answers given there back into the ADR files. It's a demo of the ADR method in a team
+setting. Agent Rooms doesn't use it. Huddo (huddo.ai, CLI `huddoai`) is a third-party service.
 
 ## Licensing
 

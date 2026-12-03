@@ -76,7 +76,6 @@ An agent is anything that speaks MCP to the room server:
 | 1+ | Demo agent for visitors, with owner switches | ✅ built (ADR-0009) |
 | 1+ | Room expiry (30 idle days by default; anyone in a room can keep it) | ✅ built (ADR-0010) |
 | 1+ | Auto-reconnect after drops; "Continue as …" when you return to a room | ✅ built (ADR-0008) |
-| tooling | The ADRs as a dashboard in a Huddo room; open questions answered by chat forms | ✅ built (ADR-0011) |
 | 2 | One shared room; the agent answers @mentions | planned |
 | final | Many rooms; agents from different people decide when to speak | planned |
 
@@ -122,7 +121,21 @@ Every decision is written down, with the options, the recommendation, and the ow
 | [0008](docs/adr/0008-chat-page-reconnects-and-resumes-automatically.md) | Reconnect and resume; "Continue as …" when you come back |
 | [0009](docs/adr/0009-demo-agent-so-visitors-can-try-it-with-an-owner-switch.md) | Demo agent for visitors, owner switches, cost caps |
 | [0010](docs/adr/0010-rooms-expire-after-a-period-the-owner-chooses.md) | Rooms expire after 30 idle days unless someone keeps them |
-| [0011](docs/adr/0011-adr-dashboard-in-the-huddo-room-answers-by-chat-forms.md) | The ADRs as a dashboard in a Huddo team room; answers by chat forms |
+
+### Teamwork process (not part of Agent Rooms)
+
+These records are about **how we work as a team**, not about the Agent Rooms product. They
+cover a demo of the ADR method in a team setting: this repo's ADRs shown on the home page of
+a [Huddo](https://huddo.ai) group-chat room (a third-party service), where people answer
+open questions and the answers are written back into the ADR files. Nothing here is used by
+Agent Rooms' server, page, or agent.
+
+| ADR | Topic |
+|---|---|
+| [0011](docs/adr/0011-adr-dashboard-in-the-huddo-room-answers-by-chat-forms.md) | The ADRs as a dashboard in a Huddo team room; answering open questions from the room's home page |
+
+Its tooling lives apart from the product code, in `src/tools/adr-home/`
+(`npm run adr-home -- build | publish | sync`).
 
 Also: a write-up of a real bug and what it taught us,
 [*The Stub That Agreed With the Bug*](docs/vignettes/2026-11-19-the-stub-that-agreed-with-the-bug.md),

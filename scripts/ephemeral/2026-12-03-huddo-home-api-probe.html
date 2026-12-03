@@ -1,0 +1,64 @@
+<!--
+  2026-12-03 — Huddo home-page API probe (ADR-0011 follow-up).
+  Context: 3XIA00 asked whether the room's home page could hold an "inbox" with an Answer
+  button that posts a structured message. Huddo's docs list only huddo.asset() for the page's
+  own script. This snippet is injected (temporarily) at the top of the published home page and
+  3XIA00 reads it in the room and reports back.
+  Injected by: node -e (reads docs/adr/.working/huddo-home.html, inserts this after <main>).
+
+  Stage 1 (inspect only) found: window.huddo has ready, getState(), submit(2), onState(1),
+  onContext(1), onNavigate(1), view.get(1)/view.set(2), openUrl(1), asset(1). The page runs
+  in an iframe; the clipboard API exists. `huddo app list` (CLI): the home is app "room-page",
+  state {}, revision 0, "write: members".
+
+  Stage 2: showed each function's source and what ready/getState/onContext deliver; a button
+  submitted one test entry. Found:
+    - submit(ops, opts) → call("submit", {ops, expectedRevision, requestId, announce, link});
+      returned {"revision":1,"replayed":false,"announced":false}.
+    - ready/onContext give {spaceId, appId, self:{slug,name,…}, members:[…], theme, readOnly}.
+    - getState() → {revision, state}; onState fires with the new {revision, state}.
+    - CLI `app state room-page` shows the entry but NO author: state alone can't prove who wrote it.
+
+  Stage 3 (this version): the same, with opts.announce, to see whether the announced chat line
+  carries the real (server-side) sender and `from_paired`, which would make it trustworthy.
+
+  OUTCOME (2026-12-03): yes. submit → {"revision":2,"replayed":false,"announced":true}, and
+  `huddo read --json` showed the line as an ordinary message from the clicking member:
+    {"sender":"3XIA00","sender_name":"3XIA00","from_paired":true,
+     "text":"ADR-ANSWER probe test from the home page (please ignore)",
+     "via":{"appId":"room-page","name":"Design record"}}
+  So a home page "Answer" button can post a structured, server-attributed answer: the page
+  chooses the text, Huddo chooses the sender. The shared state itself carries no author and
+  is not trusted. Decision recorded in ADR-0011 Iteration 4. Probe removed from the home and
+  its state entries deleted (app submit room-page, remove /probe) right after.
+-->
+<section style="border:2px dashed #c98a12;border-radius:6px;padding:10px 16px;margin-bottom:20px;font:13px/1.5 ui-monospace,Consolas,monospace">
+<strong>Temporary probe (Saddler), step 3</strong>
+<div style="margin:6px 0"><button id="probe-submit" type="button">Test submit with announce</button> <span id="probe-result"></span></div>
+<pre id="huddo-probe" style="white-space:pre-wrap;margin:6px 0 0;max-height:420px;overflow:auto">checking…</pre>
+<script>
+(function(){
+  var out=[];
+  var pre=document.getElementById("huddo-probe");
+  function show(){pre.textContent=out.join("\n")}
+  function j(v){try{return JSON.stringify(v)}catch(e){return String(v)}}
+  function src(name,fn){out.push("--- "+name+" ---\n"+String(fn).slice(0,600))}
+  var h=window.huddo;
+  if(!h){out.push("no window.huddo");show();return;}
+  Promise.resolve(h.ready).then(function(v){out.push("self → "+j(v&&v.self&&{slug:v.self.slug,name:v.self.name})+", readOnly: "+(v&&v.readOnly));show();}).catch(function(e){out.push("ready ✗ "+e);show();});
+  try{h.onState(function(s){out.push("onState → "+j(s));show();});}catch(e){out.push("onState threw "+e)}
+  show();
+  document.getElementById("probe-submit").addEventListener("click",function(){
+    var res=document.getElementById("probe-result");
+    var key=String(Date.now());
+    res.textContent="submitting…";
+    Promise.resolve(h.getState()).then(function(s){
+      return h.submit(
+        [{op:"add",path:"/probe/"+key,value:"announce test"}],
+        {expectedRevision:s.revision,requestId:"probe-"+key,announce:"ADR-ANSWER probe test from the home page (please ignore)"}
+      );
+    }).then(function(r){res.textContent="submit → "+j(r);}).catch(function(e){res.textContent="submit ✗ "+(e&&e.message||e)+" "+j(e);});
+  });
+})();
+</script>
+</section>

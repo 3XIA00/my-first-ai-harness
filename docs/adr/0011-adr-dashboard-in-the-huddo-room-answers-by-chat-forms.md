@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in the Huddo Room, Answers by Chat Forms
 
 - **Date**: 2026-12-03
-- **Iteration**: 6
+- **Iteration**: 7
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -111,7 +111,7 @@ A. If possible, I want the home page to be a dashboard that the list of adrs on 
 ---
 
 ### QST-ANSWER-CHANNEL: Where do people answer open ADR questions in the room?
-- Status: unanswered
+- Status: answered — B (inbox; chat forms kept as a dormant backup), answered from the room's home page: the demo's first end-to-end answer
 - Why asking: Two ways to answer now exist. The **chat forms** (Iteration 3): for each open question, Saddler posts a chat message with a small form under it (option buttons, a details box, Submit). The **home page inbox** (3XIA00's idea, made possible by Iteration 4's probe): the answer box sits on the home page next to the question's full context, and the Answer button posts a structured `ADR-ANSWER …` line that Huddo credits to whoever clicked. Offering both would ask every question twice. **This question is itself answered through the inbox**, as the first live test (3XIA00, 2026-12-03: "for this one, we use the home page inbox as only source of answering").
 - Need: pick a letter (or override — any shape answers)
 
@@ -124,8 +124,9 @@ Options:
 
 **A — Inbox only.** *Rationale*: The inbox shows the whole question (options, recommendation, ADR context) where you answer it, while a form carries a 3,000-character summary. One place to answer means one answer per person to reconcile. The risk in A is the undocumented page API (Iteration 4); the hand-typed `ADR-ANSWER` line covers it without keeping a second code path alive. B keeps code we'd never exercise, so it would rot; C doubles every ask. *Confidence*: 0.7 — because the inbox is clearly the better answering surface, but it rests on an API Huddo hasn't promised. *If wrong*: if Huddo removes or changes `huddo.submit`'s announce, this flips to **B**.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00, via the Huddo room, 2026-12-03)
+B — Inbox, forms as backup
+B. For now, only B, but leave the froms as backup in case we might need that in the future.
 
 ---
 
@@ -149,6 +150,8 @@ Options:
 - **Built from the ADR files** by a generator in `src/tools/adr-home/`, with tests against the real ADRs, so the page can't drift from git. Published with `huddo update-home`.
 
 **Forms and sync** (as proposed): one chat form per open question, a `choice` field (the options) plus a `textarea` (details or override). The sync loop runs while Saddler listens.
+
+**Where people answer** (QST-ANSWER-CHANNEL B, 3XIA00 from the room: *"For now, only B, but leave the forms as backup in case we might need that in the future."*): the home page's answer box is the way to answer. The chat-form code (`post-forms`) stays in the repo but isn't run; it's the fallback if Huddo changes the undocumented page API (Iteration 4). A hand-typed `ADR-ANSWER` line is accepted too, since `sync` reads every such line.
 
 ---
 
@@ -218,6 +221,16 @@ Options:
   - One page per question: the separate Inbox page is gone; "Inbox: N open questions" opens the first open question's own page, whose answer box is the only one.
   - An "Other: my own answer" choice; picking it sends only the written text (a picked letter can't be unpicked otherwise).
 - Outcome: Implemented; QST-ANSWER-CHANNEL still open, for 3XIA00 to answer in the room
+
+### Iteration 7 (2026-12-03)
+- Trigger: 3XIA00 answered QST-ANSWER-CHANNEL from the room's home page, 21:25 UTC
+- Contributors: 3XIA00 (the answer), Saddler 5.5 (sync, Decision)
+- **The full loop, as it ran** (the demo's first end-to-end answer):
+  1. 3XIA00 picked B, wrote a note, and clicked Answer on the home page (the fixed button worked on the first try).
+  2. The chat showed `ADR-ANSWER ADR-0011 QST-ANSWER-CHANNEL: B — Inbox, forms as backup …` from 3XIA00 `[paired with you]` `[via app room-page (Design record)]`.
+  3. Saddler's listener woke; `npm run adr-home -- sync` classified it as 3XIA00's answer, and `docket answer --apply` wrote the ANS (byline "3XIA00, via the Huddo room, 2026-12-03") and flipped the status.
+  4. Saddler added the status annotation, this Decision entry and this iteration, ran the gate, committed, republished the page, and replied in the room.
+- Outcome: Implemented; no open questions
 
 ---
 

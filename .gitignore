@@ -25,3 +25,6 @@ dist/
 
 # Manual-test screenshots (local only)
 test_screenshots/
+
+# huddo recovery code
+huddo_recovery_code

@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:live": "LIVE=1 vitest run",
     "agent": "tsx src/agent/index.ts",
+    "adr-home": "node src/tools/adr-home/cli.ts",
     "check": "npm run typecheck && npm run test"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",

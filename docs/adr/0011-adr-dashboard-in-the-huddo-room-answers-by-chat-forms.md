@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in the Huddo Room, Answers by Chat Forms
 
 - **Date**: 2026-12-03
-- **Iteration**: 2
-- **Status**: Accepted
+- **Iteration**: 3
+- **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
 **TL;DR**: Show this repo's ADRs on the Huddo room's home page, and post each open question as a chat form. When 3XIA00 answers a form, Saddler writes the answer into the local ADR, commits, and refreshes the page. Answering *inside* the home page isn't possible with Huddo's documented features, hence the forms.
@@ -153,6 +153,21 @@ A. If possible, I want the home page to be a dashboard that the list of adrs on 
 - Contributors: 3XIA00 (answers, demo goal, layout), Saddler 5.5 (Decision; checked Huddo's message fields for a human/agent marker, found none)
 - Changes: Decision filled. Two rules are Saddler's additions, marked as such: "the later answer wins", and agents identified by the `huddo-` id prefix.
 - Outcome: Draft → Accepted
+
+### Iteration 3 (2026-12-03)
+- Trigger: 3XIA00: "Build first, then we think about the test and demo adr questions"
+- Contributors: Saddler 5.5 (build, tests, publish)
+- Changes: built `src/tools/adr-home/` and published the page as the room's home:
+  - `npm run adr-home -- build | publish | post-forms | sync`. Huddo verbs need `HUDDO_HOME` and `HUDDO_ROOM`. State (form message → question, last read position) is in `docs/adr/.working/huddo-state.json`, which git ignores.
+  - **Page**: two panes as in the reference screenshot, light and dark, stacks on a phone, 170 KB of the 1 MB limit. `#<panel id>` links open a given ADR or question.
+  - **Forms**: a `choice` field (the lettered options plus "Other: my own answer") and a `details` textarea; the message's first line is `ADR-NNNN · QST-…: title`.
+  - **Sync** writes 3XIA00's answers with `docket answer --apply`, which fills ANS and flips the status to `answered` (checked on a scratch ADR). Other humans' answers go in a `NOT: room suggestions for QST-…` note after the block's `---`; agents' are ignored. Iteration notes for synced answers stay a manual step, done at commit.
+  - **Tests** (17): the parser against every real ADR, the page in jsdom (clicks, open-question start, Huddo's limits, suggestion text never rendered as HTML), the routing rules, and the form.
+- Findings:
+  - **Huddo returns form answers as data** (probe 2026-12-03, removed from the room right after): `formResponse: { questionId, values }` on a reply. No text parsing needed.
+  - **The first parser test failed on real data**: ADR-0001 QST-AGENT-INTEROP was deferred, then answered, so it has "Why deferring" and no recommendation. The parser now accepts both.
+  - **docket's `list-open` counts superseded questions as open**, so the page uses each question's own status: ADR-0001's two superseded questions don't show as "open".
+- Outcome: Accepted → Implemented
 
 ---
 

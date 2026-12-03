@@ -30,7 +30,7 @@ describe("who decides", () => {
   it("writes 3XIA00's answer, keeps a friend's as a suggestion, ignores agents", () => {
     const actions = decide(
       [
-        reply("guest-owner", { choice: "A — Dashboard" }, { from_paired: true, sender_name: "Owner" }),
+        reply("3XIA00", { choice: "A — Dashboard" }, { from_paired: true, sender_name: "3XIA00" }),
         reply("guest-mina", { choice: "B — Open questions only", details: "keep it short" }, { sender_name: "Mina" }),
         reply("huddo-grok-0870ecd8", { choice: "C — Everything" }),
         reply(SELF, { choice: "A — Dashboard" }),

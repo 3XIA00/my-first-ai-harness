@@ -217,7 +217,7 @@ Options:
 - Contributors: 3XIA00 (idea; ran the probe in the room), Saddler 5.5 (probe, analysis)
 - Findings (probe: `scripts/ephemeral/2026-12-03-huddo-home-api-probe.html`, outcome in its header):
   - **The home page has an undocumented in-page API.** Besides the documented `huddo.asset()`, `window.huddo` offers `ready`, `getState`, `submit(ops, {expectedRevision, requestId, announce, link})`, `onState`, `onContext`, `onNavigate`, `view.get/set` and `openUrl`. The home's shared data is writable by all members (`write: members`).
-  - **`submit(…, {announce})` posts a chat line that Huddo credits to the clicking member.** In the probe it arrived as `sender: <3XIA00's Huddo account>`, `from_paired: true`, `via: room-page`. The page chooses the text; Huddo chooses the sender.
+  - **`submit(…, {announce})` posts a chat line that Huddo credits to the clicking member.** In the probe it arrived as `sender: 3XIA00`, `from_paired: true`, `via: room-page`. The page chooses the text; Huddo chooses the sender.
   - **The shared data has no author**, so it is not trusted for answers; only the announced line is.
 - Consequence: this Decision's "answering inside the home page isn't possible" is **overturned**. 3XIA00's design is buildable: an inbox on the home page, an Answer box per open question, and a structured, server-attributed chat line per answer. The trust rules stay as decided ("Who decides").
 - Risk: the in-page API is undocumented in a beta. If it changes, the chat forms and plain typed `ADR-ANSWER` messages keep working.
@@ -248,7 +248,7 @@ Options:
 - Contributors: 3XIA00 (the answer), Saddler 5.5 (sync, Decision)
 - **The full loop, as it ran** (the demo's first end-to-end answer):
   1. 3XIA00 picked B, wrote a note, and clicked Answer on the home page (the fixed button worked on the first try).
-  2. The chat showed `ADR-ANSWER ADR-0011 QST-ANSWER-CHANNEL: B — Inbox, forms as backup …` from 3XIA00's account `[paired with you]` `[via app room-page (Design record)]`.
+  2. The chat showed `ADR-ANSWER ADR-0011 QST-ANSWER-CHANNEL: B — Inbox, forms as backup …` from 3XIA00 `[paired with you]` `[via app room-page (Design record)]`.
   3. Saddler's listener woke; `npm run adr-home -- sync` classified it as 3XIA00's answer, and `docket answer --apply` wrote the ANS (byline "3XIA00, via the Huddo room, 2026-12-03") and flipped the status.
   4. Saddler added the status annotation, this Decision entry and this iteration, ran the gate, committed, republished the page, and replied in the room.
 - Outcome: Implemented; no open questions

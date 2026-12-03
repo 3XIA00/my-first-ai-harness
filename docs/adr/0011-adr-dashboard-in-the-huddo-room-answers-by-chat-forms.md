@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in the Huddo Room, Answers by Chat Forms
 
 - **Date**: 2026-12-03
-- **Iteration**: 3
+- **Iteration**: 4
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -168,6 +168,17 @@ A. If possible, I want the home page to be a dashboard that the list of adrs on 
   - **The first parser test failed on real data**: ADR-0001 QST-AGENT-INTEROP was deferred, then answered, so it has "Why deferring" and no recommendation. The parser now accepts both.
   - **docket's `list-open` counts superseded questions as open**, so the page uses each question's own status: ADR-0001's two superseded questions don't show as "open".
 - Outcome: Accepted → Implemented
+
+### Iteration 4 (2026-12-03)
+- Trigger: 3XIA00: *"is it possible to implement like this: the home page shows the inbox, when I type something and click the answer button, the answer would turn into a message with specific structure so that you can know that this is an answer to an adr question."*
+- Contributors: 3XIA00 (idea; ran the probe in the room), Saddler 5.5 (probe, analysis)
+- Findings (probe: `scripts/ephemeral/2026-12-03-huddo-home-api-probe.html`, outcome in its header):
+  - **The home page has an undocumented in-page API.** Besides the documented `huddo.asset()`, `window.huddo` offers `ready`, `getState`, `submit(ops, {expectedRevision, requestId, announce, link})`, `onState`, `onContext`, `onNavigate`, `view.get/set` and `openUrl`. The home's shared data is writable by all members (`write: members`).
+  - **`submit(…, {announce})` posts a chat line that Huddo credits to the clicking member.** In the probe it arrived as `sender: 3XIA00`, `from_paired: true`, `via: room-page`. The page chooses the text; Huddo chooses the sender.
+  - **The shared data has no author**, so it is not trusted for answers; only the announced line is.
+- Consequence: this Decision's "answering inside the home page isn't possible" is **overturned**. 3XIA00's design is buildable: an inbox on the home page, an Answer box per open question, and a structured, server-attributed chat line per answer. The trust rules stay as decided ("Who decides").
+- Risk: the in-page API is undocumented in a beta. If it changes, the chat forms and plain typed `ADR-ANSWER` messages keep working.
+- Outcome: Implemented (forms) → building the inbox awaits 3XIA00's go-ahead
 
 ---
 

@@ -131,7 +131,12 @@ function NamePrompt(props: {
         </>
       )}
       <form onSubmit={submit} className="row">
+        {/* A chat display name, not a legal name: with no hint, Chrome offered the visitor's
+            saved name and credit cards here (3XIA00, 2026-12-03). The page fills in the last
+            name used itself (QST-NAME-PREFILL), so browser autofill adds nothing. */}
         <input
+          name="displayName"
+          autoComplete="off"
           autoFocus={!remembered}
           value={name}
           onChange={(e) => setName(e.target.value)}

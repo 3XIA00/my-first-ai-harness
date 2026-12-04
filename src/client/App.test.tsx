@@ -313,4 +313,17 @@ describe("Regression tests", () => {
     expect(composer.getAttribute("autocomplete")).toBe("off");
     expect(composer.getAttribute("name")).toBe("message");
   });
+
+  it("tells the browser the name box is a chat name, so it doesn't offer saved names and cards", async () => {
+    // Bug (reported by 3XIA00, 2026-12-03, after the message box fix above): typing a name to
+    // join a room, Chrome offered the visitor's saved name and credit cards. Same cause: a
+    // bare <input> with no name and no autocomplete hint. Fix: name="displayName" and
+    // autocomplete="off" (the page already suggests your last name itself). As above, jsdom
+    // has no autofill: this checks the hint Chrome reads, and real Chrome is checked by hand.
+    await openRoomPage();
+    render(<App />);
+    const nameBox = screen.getByPlaceholderText("Your name");
+    expect(nameBox.getAttribute("autocomplete")).toBe("off");
+    expect(nameBox.getAttribute("name")).toBe("displayName");
+  });
 });

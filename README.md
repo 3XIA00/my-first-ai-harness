@@ -137,7 +137,7 @@ Agent Rooms' server, page, or agent.
 | ADR | Topic |
 |---|---|
 | [0011](docs/adr/0011-adr-dashboard-in-the-huddo-room-answers-by-chat-forms.md) | The ADRs as a dashboard in a Huddo team room; answering open questions from the room's home page |
-| [0012](docs/adr/0012-privilege-tiers-for-sharing-adrs-in-huddo-rooms-teamwork-process.md) | Privilege tiers (public, team, secret) for which ADRs a room may see (draft) |
+| [0012](docs/adr/0012-privilege-tiers-for-sharing-adrs-in-huddo-rooms-teamwork-process.md) | Privilege tiers (public, internal, confidential) for which ADRs a room may see; a design brief for a separate project |
 
 Its tooling lives apart from the product code, in `src/tools/adr-home/`
 (`npm run adr-home -- build | publish | sync`).

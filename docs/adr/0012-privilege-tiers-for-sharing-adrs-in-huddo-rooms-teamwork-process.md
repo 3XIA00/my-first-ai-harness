@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Privilege Tiers for Sharing ADRs in Huddo Rooms (Teamwork Process)
 
 - **Date**: 2026-12-04
-- **Iteration**: 3
-- **Status**: Draft
+- **Iteration**: 4
+- **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5) proposes; the professor's feedback is the origin
 
 **TL;DR**: Not every ADR should be visible to everyone in a Huddo room. Give each ADR a tier (public, team, secret): public ones on the room's home page, team and secret ones sent only to allowed people (by Huddo whisper, end-to-end encrypted, or a separate room), with secret ADRs stored behind a login whose token Saddler keeps in `.env`.
@@ -61,7 +61,7 @@ Then, after discussing it:
 ## Questions
 
 ### QST-TIER-NAMES: What are the three tiers called?
-- Status: unanswered
+- Status: answered — D, public / internal / confidential
 - Why asking: Three sets of names are now in play. This draft says public / team / secret. 3XIA00's answers below say public / private / sudo ("the private and sudo ones", "agent room design be private", "ADR 0012 be sudo"). And 3XIA00's answer to QST-TIER-LABEL proposes public / protected / private, like Java's access modifiers. The same word "private" means the **middle** tier in one set and the **top** tier in another, so the names must be settled before the answers are turned into a Decision. 3XIA00: *"We should decide the naming first to avoid misunderstanding."*
 - Need: pick a letter (or override — any shape answers)
 
@@ -86,12 +86,12 @@ Options:
 C says much the same, but "team" is vague about who is on it, and "secret" sounds like a spy novel. A is good for programmers only. B keeps "private" in the middle. *Confidence*: 0.8 — because it's the established vocabulary for exactly this job, and it avoids the one ambiguous word. *If wrong*: if Huddo's own interface already uses one of these words for something else (e.g. "internal" for staff-only rooms), this flips to **C**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+D. this is more mature and clearly understandable to everyone and every agent.
 
 ---
 
 ### QST-TIER-ROOMS: How should the tiers map onto Huddo rooms?
-- Status: answered
+- Status: answered — D, refined: one home page listing all ADRs, locked ones unlocked by sign-in (+ token); locked answers go as whispers
 - Why asking: A Huddo room shows one home page to all its members, and the page can't check who's looking (Explicitation 1). So "who sees which tier" has to come from room membership or from encryption inside the page. This choice decides how many rooms a project needs and what people must do to see team-tier ADRs.
 - Need: pick a letter (or override — any shape answers)
 
@@ -130,7 +130,7 @@ A. I have an idea, maybe we can call it public, protected, private which perfect
 ---
 
 ### QST-SUDO: What does "sudo" mean for secret ADRs?
-- Status: answered
+- Status: answered — B, a private repo linked as a git submodule
 - Why asking: 3XIA00: *"For sudo, I think we can request a auth token+login so that you can store the token in enviornment to avoid being blocked."* That fixes the shape (a login for people, a token in `.env` for Saddler) but not where secret ADRs live or what the token unlocks. And while this repo is public, a secret ADR committed here as plain text would be public.
 - Need: pick a letter (or override — any shape answers)
 
@@ -152,7 +152,7 @@ B. I think github allows user to link to other repos so that we can jump to anot
 ---
 
 ### QST-THIS-REPO-TIERS: What tier do ADRs 0001–0012 get here?
-- Status: answered
+- Status: answered — B; Agent Rooms ADRs internal, 0011 public, 0012 confidential
 - Why asking: The tool needs a label for every ADR. With private-by-default (QST-TIER-LABEL A), unlabeled ADRs would disappear from the public room, although GitHub shows them all anyway.
 - Need: pick a letter (or override — any shape answers)
 
@@ -169,6 +169,38 @@ B. ADRs for agent room design be private while adrs for deploying adrs on huddo 
 
 ---
 
+## Decision
+
+*The answers above used other words for the tiers; translated here to the names chosen in QST-TIER-NAMES (D): their "private" is **internal**, their "sudo" is **confidential**.*
+
+**Scope** (3XIA00, 2026-12-04: *"In this session, we just discuss the idea, we dont build the slot… Our focus is the agent room project. bring adrs4ai into huddo should be another project's job"*): this ADR is the **design brief** for that other project. Nothing here is built in this repo; this repo's Huddo tooling (ADR-0011) stays as it is.
+
+**The tiers** (QST-TIER-NAMES D, QST-TIER-LABEL A):
+
+| Tier | Who may read | Access check |
+|---|---|---|
+| `public` | everyone in the room | none |
+| `internal` | members on the internal list | sign in |
+| `confidential` | members on the confidential list | sign in + a token (Saddler keeps its token in `.env`) |
+
+- Each ADR's header carries `- **Visibility**: public | internal | confidential`. **No line means `internal`**: forgetting a label never makes an ADR public.
+
+**Showing and answering in Huddo** (QST-TIER-ROOMS D, with 3XIA00's refinement):
+- **One room.** The home page lists **all** ADRs, but `internal` and `confidential` ones are **locked by default**. Reading one takes sign-in, or sign-in plus the token.
+- **Answers follow the tier**: answering a `public` question posts a normal room message (as today). Answering an `internal` or `confidential` question goes **as a whisper to Saddler**, so other members never see the answer.
+- **A question is answered only where it can be read**: an answer to a locked question counts only from someone on that tier's list.
+- **Two things a room page can't do** (Iteration 2): check a sign-in against a server, and send a whisper. Ways through, for the building project to choose:
+  1. **In the page**: carry locked ADRs encrypted and unlock them in the browser with what the person types; send a locked answer encrypted for Saddler and post only its fingerprint (credited to the sender by Huddo).
+  2. **In Huddo itself**: an ADR slot next to media and files (3XIA00 can propose it to Huddo), where Huddo's own server handles sign-in, tiers, and whispered answers.
+
+**Where ADRs are stored** (QST-SUDO B): `public` and `internal` ADRs in the project's repo; `confidential` ADRs in a separate **private repo**, linked into the main one as a **git submodule** (one click on GitHub; visitors without access see only the folder name and a commit id). Saddler reaches it with a GitHub token from `.env`.
+
+**This repo's labels** (QST-THIS-REPO-TIERS B, a rehearsal): the Agent Rooms ADRs (0001–0010) `internal`; the Huddo-sharing ADR 0011 `public`; this ADR (0012) `confidential`, "because it records how we hide adrs". The labels aren't added to the files yet; that waits for the building project. This repo stays public ("Originating Context"), so these labels protect nothing here until then.
+
+**Why this is enough to build** (the stopping point 3XIA00 set): the tier names, the label and its default, who may read and answer what, where each tier is stored, and how Saddler authenticates are all decided. What's left is *how* to implement the lock and the whispered answers, and both routes are laid out above.
+
+---
+
 ## Open Follow-ups
 
 - [ ] Concern: **numbering leaks existence.** If secret ADRs live elsewhere (QST-SUDO B), the public numbers skip (0012, 0014, …), so readers can tell that something is hidden, though not what.
@@ -177,10 +209,16 @@ B. ADRs for agent room design be private while adrs for deploying adrs on huddo 
 
 ---
 
+- [ ] Concern: **publishing the design may be fine.** A well-known rule in security (Kerckhoffs's principle): a system should stay safe even when everyone knows how it works; only the keys and the protected content need hiding. By that rule, this ADR could be `public`. 3XIA00 chose `confidential`; noted, not overruled.
+- [ ] Open for the building project: which way to lock the page and route answers (Decision, "Two things a room page can't do"); where the internal and confidential lists of people are kept.
+
+---
+
 ## Action Items
 
-- [ ] 3XIA00: answer the four questions (here, or on the room's home page)
-- [ ] Saddler: once answered, write the Decision section and build it
+- [x] 3XIA00: answer the questions
+- [x] Saddler: write the Decision section
+- [ ] The ADRs4AI-in-Huddo project (not this repo): build it from this brief - Owner: 3XIA00 decides when it starts
 
 ---
 
@@ -210,6 +248,12 @@ B. ADRs for agent room design be private while adrs for deploying adrs on huddo 
   - QST-TIER-NAMES gains **D — public / internal / confidential**, and the recommendation moves from A to D (A's falsifier fired: the audience is no longer only programmers).
   - New possibility, recorded for QST-TIER-ROOMS's design: if the home page can't do encryption or answers well, an **ADR slot in Huddo itself** could. Huddo could then enforce tiers on its server, sign people in, and send protected answers as whispers, all of which the page can't do (Iteration 2).
 - Outcome: Draft; QST-TIER-NAMES open
+
+### Iteration 4 (2026-12-04)
+- Trigger: 3XIA00 answered QST-TIER-NAMES (D: *"more mature and clearly understandable to everyone and every agent"*) and set the scope: discuss until the picture is clear enough to build, then stop; building belongs to another project
+- Contributors: 3XIA00 (names, scope), Saddler 5.5 (Decision)
+- Changes: wrote the Decision with the answers translated to the chosen names; added the status annotations; recorded the stopping point and the two implementation routes left to the building project
+- Outcome: Draft → Accepted (design only; not built here)
 
 ---
 

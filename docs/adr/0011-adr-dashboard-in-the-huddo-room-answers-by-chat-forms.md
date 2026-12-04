@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in a Huddo Team Room (Teamwork Process)
 
 - **Date**: 2026-12-03
-- **Iteration**: 8
+- **Iteration**: 9
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -151,6 +151,9 @@ Options:
 
 ---
 
+NOT: room suggestions for QST-ANSWER-TYPOS (for reference; 3XIA00 decides)
+- Jérémie (2026-12-04): B — Fix spelling, with a visible note / Option B, because the model shouldn't have to fossilize typos.
+
 ## Decision
 
 **Who decides** (QST-ANSWER-TRUST C, refined by 3XIA00: *"My intention was to demo this to my professor that his adrs4ai works well on huddo (which is a team work scenario)… only my answers decide… Others' answer would only be considered as 'suggestions for reference'."*):
@@ -261,6 +264,13 @@ Options:
   - Title and TL;DR brought up to date: answers now come from the home page, and chat forms are the backup.
   - Minted QST-ANSWER-TYPOS as the demo question, to be answered from the room's home page.
 - Outcome: Implemented; QST-ANSWER-TYPOS open
+
+### Iteration 9 (2026-12-04)
+- Trigger: a second room member, Jérémie (not paired with Saddler), answered QST-ANSWER-TYPOS with the home page's Answer button: B, "because the model shouldn't have to fossilize typos."
+- Contributors: Jérémie (suggestion), Saddler 5.5 (sync)
+- Changes:
+  - `adr-home sync` filed it as a room suggestion under the question's closing `---`, and left the answer slot and status alone. This is the first live run of the "others suggest, 3XIA00 decides" rule. Earlier, the same session showed the other half: 3XIA00's answer to ADR-0008 QST-NAME-PREFILL went straight into the ANS slot.
+- Outcome: Implemented; QST-ANSWER-TYPOS still open for 3XIA00, now with one suggestion beside it
 
 ---
 

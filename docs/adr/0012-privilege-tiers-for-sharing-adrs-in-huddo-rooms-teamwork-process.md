@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Privilege Tiers for Sharing ADRs in Huddo Rooms (Teamwork Process)
 
 - **Date**: 2026-12-04
-- **Iteration**: 1
+- **Iteration**: 2
 - **Status**: Draft
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5) proposes; the professor's feedback is the origin
 
@@ -60,8 +60,27 @@ Then, after discussing it:
 
 ## Questions
 
-### QST-TIER-ROOMS: How should the tiers map onto Huddo rooms?
+### QST-TIER-NAMES: What are the three tiers called?
 - Status: unanswered
+- Why asking: Three sets of names are now in play. This draft says public / team / secret. 3XIA00's answers below say public / private / sudo ("the private and sudo ones", "agent room design be private", "ADR 0012 be sudo"). And 3XIA00's answer to QST-TIER-LABEL proposes public / protected / private, like Java's access modifiers. The same word "private" means the **middle** tier in one set and the **top** tier in another, so the names must be settled before the answers are turned into a Decision. 3XIA00: *"We should decide the naming first to avoid misunderstanding."*
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — public / protected / private** (Java-style, 3XIA00's proposal): **public** = anyone in the room; **protected** = people who log in; **private** = log in plus a token ("sudo"). The answers below would read: "private" → **protected**, "sudo" → **private**.
+- **B — public / private / sudo** (the words used in the answers below): **private** = log in; **sudo** = log in plus a token. No translation needed.
+- **C — public / team / secret** (this draft's words): names that say who may read rather than how access is checked.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-04)
+
+**A — public / protected / private.** *Rationale*: the Java analogy holds where it matters. Java's modifiers narrow access in the same order (public → protected → private), so a programmer reads the ladder correctly at a glance. Java's default, with no modifier, is not public either, which matches "an unlabeled ADR is not public" (QST-TIER-LABEL A). And **private** ADRs would live in a **private** repo (QST-SUDO B), so the word means the same thing in both places. Where the analogy is loose, which the answer asked to be told: Java's modifiers say which *code* may use a member and are checked by the compiler; ours say which *people* may read an ADR and are enforced by login and encryption. Java's `protected` is about subclasses and packages; ours is just "logged-in members". The ordering is right, the mechanism is not the same. B keeps "private" for the middle tier, which clashes with the private repo holding the top tier. C is clear but is nobody's words. *Confidence*: 0.75 — because A's ordering is right and lines up with the repo split, but readers who don't know Java may hear "private" as "anything not public". *If wrong*: if the people using these rooms aren't programmers, this flips to **C**.
+
+**ANS:** (by 3XIA00)
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+### QST-TIER-ROOMS: How should the tiers map onto Huddo rooms?
+- Status: answered
 - Why asking: A Huddo room shows one home page to all its members, and the page can't check who's looking (Explicitation 1). So "who sees which tier" has to come from room membership or from encryption inside the page. This choice decides how many rooms a project needs and what people must do to see team-tier ADRs.
 - Need: pick a letter (or override — any shape answers)
 
@@ -76,12 +95,12 @@ Options:
 **D — One room, private tiers by whisper.** *Rationale*: whispers give what the page can't: per-person access (allow or remove one person at a time, which C can't), end-to-end encryption so even Huddo's server can't read team and secret ADRs (A's team room is readable by Huddo's server), and no second room to manage. It also covers the secret tier, and does it better than a room on a third-party service would. What it gives up is the dashboard view for private ADRs: they come as files. And in this draft, before 3XIA00 pointed at whispers, I recommended **A**; I'm walking that back for these reasons. *Confidence*: 0.65 — because whisper's guarantees come from reading the CLI's code, not from Huddo's docs or a test yet, and reading ADRs as chat files may feel worse than a page. *If wrong*: if the first live whisper doesn't behave as the code says, or reading private ADRs as files is too clumsy, this flips to **A**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+D. If possible, I still want the adrs showing on home page, the private and sudo ones would not be visible by default. If user want to see, they need to login or login + token. They can still answer the visible ones on homepage. When they click answer in homepage, the public ones will be answered as a public message. private and sudo ones will be answered as a whisper.
 
 ---
 
 ### QST-TIER-LABEL: Where is an ADR's tier written down?
-- Status: unanswered
+- Status: answered — A; the answer also proposes tier names, asked separately as QST-TIER-NAMES
 - Why asking: The page builder needs to know each ADR's tier. The professor suggested open questions could be public; that's a per-question tier, which is finer than per-ADR.
 - Need: pick a letter (or override — any shape answers)
 
@@ -95,12 +114,12 @@ Options:
 **A — Per ADR, private by default.** *Rationale*: one line in the header the ADR already has, readable by the existing parser (`src/tools/adr-home/parse.ts` reads the header today); defaulting to team fails safe. B is a real need (the professor's "open questions public") but adds a second label to keep consistent. A question shown without its ADR can also mislead, since its options often lean on the ADR's context. C fights the ADR tooling. *Confidence*: 0.75 — because A covers the common case simply, and B can be added later without changing A's labels. *If wrong*: if 3XIA00 wants outside answers to questions inside private ADRs from the start, this flips to **B**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+A. I have an idea, maybe we can call it public, protected, private which perfectly fits the ideas of classes in java. Correct me if I am wrong.
 
 ---
 
 ### QST-SUDO: What does "sudo" mean for secret ADRs?
-- Status: unanswered
+- Status: answered
 - Why asking: 3XIA00: *"For sudo, I think we can request a auth token+login so that you can store the token in enviornment to avoid being blocked."* That fixes the shape (a login for people, a token in `.env` for Saddler) but not where secret ADRs live or what the token unlocks. And while this repo is public, a secret ADR committed here as plain text would be public.
 - Need: pick a letter (or override — any shape answers)
 
@@ -117,12 +136,12 @@ Whichever is chosen, **sharing** a secret ADR in Huddo would go by whisper to th
 **B — A separate private repo.** *Rationale*: it matches your "auth token + login" literally: a GitHub login for people, a GitHub token in `.env` for Saddler. It's the only option where access is per person (A shares one key; C depends on a beta service). It keeps history and a backup, which D doesn't. Files stay readable by `docket` and the page builder. The cost is a second repo; the tools would read ADRs from both. *Confidence*: 0.6 — because B is the cleanest access model, but for a one-person project A or D is lighter, and I'm guessing at what "login" meant. *If wrong*: if the secret tier will only ever be you, this flips to **A**; if convenience beats keeping secrets off third-party services, to **C**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+B. I think github allows user to link to other repos so that we can jump to another repo with one click. check link_repo.png. Correct me if I am wrong
 
 ---
 
 ### QST-THIS-REPO-TIERS: What tier do ADRs 0001–0012 get here?
-- Status: unanswered
+- Status: answered
 - Why asking: The tool needs a label for every ADR. With private-by-default (QST-TIER-LABEL A), unlabeled ADRs would disappear from the public room, although GitHub shows them all anyway.
 - Need: pick a letter (or override — any shape answers)
 
@@ -135,7 +154,7 @@ Options:
 **B — Realistic labels, as a rehearsal.** *Rationale*: the point of building tiers here is to use them on future projects (3XIA00's reason above); a rehearsal with real labels exercises the public/team split, the answer rule (Explicitation 3), and the two rooms before they matter. A would leave the team room empty and untested. *Confidence*: 0.65 — because the rehearsal value is real, but it adds a second room to this project only to test it. *If wrong*: if 3XIA00 would rather build the tiers and try them on the next project, this flips to **A**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+B. ADRs for agent room design be private while adrs for deploying adrs on huddo be public. ADR 0012 be sudo because it records how we hide adrs.
 
 ---
 
@@ -161,6 +180,17 @@ Options:
 - Contributors: the professor (idea of a privilege tower), 3XIA00 (scope, the sudo token idea), Saddler 5.5 (Huddo's limits, four questions)
 - Changes: drafted; recorded "repo stays public" and "no gitignore" as decided. While drafting, 3XIA00 pointed out Huddo's whispers ("we can use that for private and sudo level"). Checked in the CLI, added as QST-TIER-ROOMS D and QST-SUDO's sharing note; my QST-TIER-ROOMS recommendation moved from A to D.
 - Outcome: Draft; four questions open
+
+### Iteration 2 (2026-12-04)
+- Trigger: 3XIA00 answered all four questions in the file, proposed Java-style tier names in QST-TIER-LABEL, and asked to settle the names first
+- Contributors: 3XIA00 (answers, naming idea), Saddler 5.5 (QST-TIER-NAMES, the checks below)
+- Changes:
+  - Minted **QST-TIER-NAMES**. The answers use "private"/"sudo" for the middle/top tiers, while the proposed names use "protected"/"private". The Decision waits for the names, so no answer is misread.
+  - **Checked QST-SUDO's answer** ("github allows user to link to other repos… check link_repo.png"): yes. The screenshot shows **git submodules** (`core-v2 @ b95f52b`): a folder in one repo that points at another repo at a given commit, and clicking it on GitHub opens that repo. For a private repo inside a public one, visitors see the folder's name and the commit id, but clicking gives them "not found" unless they have access. The parent repo only records which commit to use, so each update to the private ADRs means a small commit in the public repo too. That shows *that* something changed, never *what*.
+  - **Noted for after the names are settled**, on QST-TIER-ROOMS's answer ("ADRs showing on home page… login or login + token… answered as a whisper"):
+    - The page can't check a login against a server, but it can carry protected and private ADRs **encrypted**, and unlock them in the browser with what the person types (option C's mechanism, used inside D).
+    - The page's script has no whisper function (the probe's method list: `ready`, `getState`, `submit`, `onState`, `onContext`, `onNavigate`, `view`, `openUrl`, `asset`). So an Answer button can't send a whisper directly; a protected answer needs another route. Possible routes: encrypt the answer for Saddler and announce only a fingerprint, or show the line for the person to whisper themselves.
+- Outcome: Draft; QST-TIER-NAMES open, the other four answered
 
 ---
 

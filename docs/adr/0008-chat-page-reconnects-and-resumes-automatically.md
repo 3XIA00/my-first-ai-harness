@@ -44,6 +44,12 @@ Chosen: **reconnect + resume**:
   - a room you've been in, with the same name: "Continue as <that name>", which resumes you;
   - a room you've been in under a different name: both buttons, "Continue as <room name>" (resumes you) and "Continue as <last name>" (a new participant).
   - The box always starts empty. *(Until 2026-12-04 evening the last name was filled into the box instead; replaced at 3XIA00's request.)*
+* **Several identities in one room** (QST-ROOM-IDENTITIES = B): the browser keeps **every** identity it has used in a room (newest first, up to 10), not just the latest:
+  - a "Continue as …" button for each of the newest 3 names, each resuming that participant;
+  - the last name used anywhere gets its own button only if this browser hasn't used it in the room;
+  - **typing** a name this browser used in the room (any of the 10, case ignored) resumes that participant instead of making a second one with the same name;
+  - matching uses only the ids this browser saved; typing someone else's name never takes them over.
+  - Identities saved before this change (one per room, under the old key) are still read.
 * **Also on**: the browser's `online` event (network back) and the tab becoming visible again (`visibilitychange`), so a frozen tab reconnects the moment someone looks at it.
 * **Tests**: a regression test for the report (the server drops every connection → the open page reconnects on its own, shows no "Reload", stays a single participant, and sees a message posted while it was disconnected). Plus a server test that a resume can't take over a participant from a *different* room.
 
@@ -92,12 +98,42 @@ Options:
 
 **ANS:** (by 3XIA00, via the Huddo room, 2026-12-04)
 A — Fill in the last name, only in rooms you're new to
-A but I want to change a little bit. If the last name is not the same as the last used name in the room, we show both global last used name and room last used name.
+A but I want to change a little bit. If the last name is not the same as the last used name in the room, we show both global last used name and room last used name. So that user can choose between them.
 
 ---
 
+NOT: the last sentence of the answer above ("So that user can choose between them.") was restored on 2026-12-04 at 3XIA00's request. 3XIA00 had typed it on the Huddo home page, but Huddo's 280-character limit refused the full answer, so it was shortened to get through (ADR-0011 Iteration 10).
+
+### QST-ROOM-IDENTITIES: When one browser has been several people in a room, which messages are "mine"?
+- Status: answered — B, with a follow-up (an older name hidden by the buttons, typed in the box): answered in the Observation log
+- Why asking: 3XIA00 (2026-12-04, screenshot `same_id_but_different_side.png`): joined a room as "3XIA00" and sent a message; reloaded and joined under a second name; reloaded and typed "3XIA00" again. The first "3XIA00" message now shows on the **left**, as someone else's. What happened: the page remembers **one** identity per room (`src/client/identity.ts`), so joining under the second name replaced the first 3XIA00. Typing "3XIA00" in the box then made a **new** participant who happens to share the name; the server never matches by name (`resumeHuman` matches the participant's id). So the room now has two different "3XIA00"s, and everyone else sees them as two people with the same name, too. *"I am hesitating whether this is a good result or not."*
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Keep it as it is**: one remembered identity per room; a new name replaces it. Typing an old name makes a new participant with that name. Simple and predictable, but it happened to 3XIA00 within three reloads, and other people see duplicate names.
+- **B — Remember every identity this browser used in the room**: the name screen shows a "Continue as …" button for each (e.g. Continue as Mina, Continue as 3XIA00). Typing a name this browser has already used here resumes that identity instead of making a new one. Only names *this browser* used are matched, by the ids it saved, so nobody can take over someone else by typing their name.
+- **C — Every identity this browser used counts as "mine"**: all of them show on the right. Fixes the screenshot, but on a shared computer two different people's messages would both look like "mine".
+- **D — Names are unique in a room**: the server refuses a name that another participant in the room already has ("3XIA00 is taken, continue as 3XIA00 or pick another name"). It removes duplicate names for everyone, but on its own it would have locked 3XIA00 out of the name instead of bringing the old identity back.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-04)
+
+**B — Remember every identity this browser used in the room.** *Rationale*: the root cause is that the page *forgets* who this browser was (`saveIdentity` overwrites the room's entry). B stops forgetting, and makes typing your old name do what you meant, so the screenshot's sequence ends with one 3XIA00 and the first message on the right. It stays safe because matching uses the participant ids this browser saved, never a name sent to the server. And it's a page-only change, like QST-NAME-PREFILL: the server's resume (ADR-0008) already does the rest. C confuses people on shared computers. D solves a different problem (duplicates between *different* browsers) and is worth adding later if it happens. A keeps a trap that was hit in three reloads. *Confidence*: 0.75 — because the cause is confirmed in the code and B fixes it at the source, but a long list of buttons could get cluttered (I'd show the 3 most recent). *If wrong*: if duplicate names between different people turn out to be the bigger problem, this flips to **D**, or B + D.
+
+**ANS:** (by 3XIA00, via the Huddo room, 2026-12-04)
+B — Remember every identity this browser used in the room
+B. Your reasoning makes sense. But here is a follow up question. Since the buttons only show 1 global last used name and 1 room last used name, What if, I first entered this room A as Name_A, then reload renamed to Name_B. Then I go to another room B and named as Name_C. Then I come back to room A. Right now, there should be 2 buttons one saying continue as Name_C(global), one saying continue as Name_B(room). The Name_A is "hidden". But I choose to use inbox to name as Name_A, is the browser able to recognize me and show the first message from Name_A to the right?
+
+---
+
+NOT: spelling fixed in the answer above (ADR-0011 QST-ANSWER-TYPOS B): broswer → browser. The answer arrived from the Huddo home page as 3 parts (ADR-0011 Iteration 10's split, its first live use) and was joined back by sync. At 3XIA00's request, the three names in the answer were replaced with stand-ins (Name_A, Name_B, Name_C) to keep personal names out of the public repo.
+
 ## Observation log
 
+* **2026-12-04, QST-ROOM-IDENTITIES built** (3XIA00: B, from the Huddo home page):
+  - **3XIA00's follow-up, answered**: *"is the browser able to recognize me and show the first message from Name_A to the right?"* Yes. With B, room A keeps both of its names, so the screen shows "Continue as Name_B", "Continue as Name_A" (both resume), and "Continue as Name_C" (the other room's name; new). Name_A isn't hidden, and typing "Name_A" in the box also resumes the first one, so its message is on the right.
+  - `src/client/identity.ts`: a list per room (`agentRooms.identities.<room>`), with `identityNamed`, `resumeButtons`, and `otherName` over the list; the old single key is still read. `src/client/App.tsx`: one button per kept name; typing a kept name resumes it.
+  - **Tests** (gate 72/72): a regression test of the screenshot's sequence plus the follow-up (confirmed failing on the previous page: only "Continue as Mina" was offered), and a test that identities saved under the old key still get their button.
+  - **Not recoverable**: in the room where the bug was seen, the first "3XIA00" was already forgotten by that browser before this fix, so it stays someone else's there.
 * **2026-12-04, the last name becomes a button** (3XIA00, after seeing the filled box: *"For creating room, it should like a button says continue as XXX, with a inbox for alternative. For rejoining a room, if the room last used name is different from global used name, there should be a button says continue as xxx, a button says continue as yyy, a inbox for alternative."*, with a screenshot of the "Continue as …" layout):
   - `src/client/identity.ts`: `otherName(remembered, lastName)` replaces `namePrefill`; `src/client/App.tsx`: one "Continue as …" button per name, and the box starts empty.
   - Why the filled box felt wrong: in a room 3XIA00 had just created, their name appeared already typed, which looked like browser autofill (the autofill bugs of the same day). A button says what it is.

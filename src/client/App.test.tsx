@@ -208,6 +208,84 @@ describe("room expiry label (ADR-0010)", () => {
 });
 
 describe("Regression tests", () => {
+  it("brings back an earlier identity in the room after using another name, by button or by typing it (QST-ROOM-IDENTITIES)", async () => {
+    // Bug (reported by 3XIA00, 2026-12-04, screenshot same_id_but_different_side.png): joined
+    // as "3XIA00" and wrote; reloaded and joined under a second name; reloaded and typed
+    // "3XIA00" again. The first message then showed on the left. The page kept ONE identity
+    // per room, so the second name replaced the first, and typing "3XIA00" made a new
+    // participant with the same name. Fixed: the page keeps every identity it used in the
+    // room; each gets a "Continue as …" button, and typing one of those names resumes it.
+    // The second half is 3XIA00's follow-up: a name used in another room since then must not
+    // push the room's own names out.
+    localStorage.clear();
+    const joinTyping = async (name: string) => {
+      fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: name } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+      await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+    };
+    const say = async (text: string) => {
+      fireEvent.change(screen.getByPlaceholderText("Write a message"), { target: { value: text } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
+      await screen.findByText(text, {}, { timeout: 10_000 });
+    };
+    const continueButtons = () =>
+      screen.queryAllByRole("button", { name: /^Continue as / }).map((b) => b.textContent);
+    const participants = async (roomId: string) =>
+      (await pool.query("SELECT count(*)::int AS n FROM participants WHERE room_id = $1", [roomId])).rows[0].n;
+    const openRoom = (roomId: string) => jsdom.reconfigure({ url: `http://localhost:${port}/#/r/${roomId}` });
+
+    const roomA = await openRoomPage();
+    let page = render(<App />);
+    await joinTyping("3XIA00");
+    await say("first, as 3XIA00");
+    page.unmount();
+
+    page = render(<App />); // reload, and join under a second name
+    await joinTyping("Mina");
+    page.unmount();
+
+    // Reload: both names are offered, newest first; typing the first one brings it back.
+    page = render(<App />);
+    expect(continueButtons()).toEqual(["Continue as Mina", "Continue as 3XIA00"]);
+    await joinTyping("3XIA00");
+    const first = await screen.findByText("first, as 3XIA00", {}, { timeout: 10_000 });
+    expect(first.closest("li")?.className).toBe("mine");
+    expect(await participants(roomA)).toBe(2); // 3XIA00 and Mina; no second 3XIA00
+    page.unmount();
+
+    // Follow-up: a third name in another room, then back to room A.
+    await openRoomPage();
+    page = render(<App />);
+    await joinTyping("Leo");
+    page.unmount();
+    openRoom(roomA);
+    page = render(<App />);
+    expect(continueButtons()).toEqual(["Continue as 3XIA00", "Continue as Mina", "Continue as Leo"]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue as 3XIA00" })));
+    const again = await screen.findByText("first, as 3XIA00", {}, { timeout: 10_000 });
+    expect(again.closest("li")?.className).toBe("mine");
+    expect(await participants(roomA)).toBe(2);
+  });
+
+  it("still knows people who joined before identities were kept as a list", async () => {
+    // Visitors who joined before QST-ROOM-IDENTITIES have their identity under the old
+    // one-per-room key. They must still get "Continue as …", not be forgotten by the update.
+    localStorage.clear();
+    const roomId = await openRoomPage();
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Early" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+    const saved = localStorage.getItem(`agentRooms.identities.${roomId}`)!;
+    cleanup();
+    // Put the browser back in the old shape: one identity, under the old key.
+    localStorage.clear();
+    localStorage.setItem(`agentRooms.identity.${roomId}`, JSON.stringify(JSON.parse(saved)[0]));
+
+    render(<App />);
+    expect(screen.getByRole("button", { name: "Continue as Early" })).toBeTruthy();
+  });
+
   it("heals itself after the server restarts: no 'Reload', same person, missed messages appear (ADR-0008)", async () => {
     // Bug (reported by 3XIA00, 2026-11-24): a deployed room left open showed "Disconnected.
     // Reload the page to rejoin." Render's free server can restart or sleep, and browsers

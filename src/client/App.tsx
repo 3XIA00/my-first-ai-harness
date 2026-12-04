@@ -12,7 +12,15 @@ import type {
   ServerEvent,
 } from "../shared/protocol.ts";
 import { Admin } from "./Admin.tsx";
-import { loadIdentity, loadLastName, otherName, saveIdentity, type RememberedIdentity } from "./identity.ts";
+import {
+  identityNamed,
+  loadIdentities,
+  loadLastName,
+  otherName,
+  resumeButtons,
+  saveIdentity,
+  type RememberedIdentity,
+} from "./identity.ts";
 import { apiUrl, WAKING_HINT, WAKING_HINT_AFTER_MS, webSocketUrl } from "./config.ts";
 
 export function roomIdFromHash(hash: string): string | undefined {
@@ -94,7 +102,7 @@ function Room({ roomId }: { roomId: string }) {
   if (!joinAs) {
     return (
       <NamePrompt
-        remembered={loadIdentity(roomId)}
+        identities={loadIdentities(roomId)}
         onContinue={(id) => setJoinAs({ displayName: id.displayName, participantId: id.participantId })}
         onSubmit={(name) => setJoinAs({ displayName: name })}
       />
@@ -106,32 +114,39 @@ function Room({ roomId }: { roomId: string }) {
 /**
  * Pick a name. One "Continue as …" button per name this browser can offer, then the name box
  * for anything else (ADR-0008):
- *   - the name you had in this room: resumes that participant (QST-RESUME-SCOPE = B);
- *   - the last name you used anywhere, if different: joins as a new participant under it
- *     (QST-NAME-PREFILL, as 3XIA00 refined it on 2026-12-04).
+ *   - each name this browser had in this room (the newest few): resumes that participant
+ *     (QST-RESUME-SCOPE = B, QST-ROOM-IDENTITIES = B);
+ *   - the last name you used anywhere, if not one of those: joins as a new participant under
+ *     it (QST-NAME-PREFILL, as 3XIA00 refined it on 2026-12-04).
+ * Typing a name this browser had in the room also resumes it, even one without a button.
  * The box always starts empty, so a different person on the same computer can type their own.
  */
 function NamePrompt(props: {
-  remembered: RememberedIdentity | null;
+  identities: RememberedIdentity[];
   onContinue: (identity: RememberedIdentity) => void;
   onSubmit: (name: string) => void;
 }) {
-  const { remembered, onContinue, onSubmit } = props;
-  const [lastName] = useState(() => otherName(remembered, loadLastName()));
+  const { identities, onContinue, onSubmit } = props;
+  const [lastName] = useState(() => otherName(identities, loadLastName()));
   const [name, setName] = useState("");
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (name.trim()) onSubmit(name.trim());
+    const typed = name.trim();
+    if (!typed) return;
+    const earlier = identityNamed(identities, typed);
+    if (earlier) onContinue(earlier);
+    else onSubmit(typed);
   }
-  const offers = Boolean(remembered || lastName);
+  const buttons = resumeButtons(identities);
+  const offers = buttons.length > 0 || Boolean(lastName);
   return (
     <main className="card">
       <h1>Join the room</h1>
-      {remembered && (
-        <button className="continue" onClick={() => onContinue(remembered)}>
-          Continue as {remembered.displayName}
+      {buttons.map((identity) => (
+        <button key={identity.participantId} className="continue" onClick={() => onContinue(identity)}>
+          Continue as {identity.displayName}
         </button>
-      )}
+      ))}
       {lastName && (
         <button className="continue" onClick={() => onSubmit(lastName)}>
           Continue as {lastName}

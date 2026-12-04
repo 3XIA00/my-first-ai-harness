@@ -2,33 +2,55 @@
 // Per room, so being "Mina" in one room says nothing about another. Storage can be blocked
 // (private windows, disabled site data), so every access is guarded and the page works
 // without it: you're just asked for a name again.
+//
+// Every identity this browser has used in a room is kept, newest first (QST-ROOM-IDENTITIES
+// = B). Before that, only the latest was kept, so joining under a second name forgot the
+// first one, and typing the first name again made a new participant with the same name.
 export interface RememberedIdentity {
   participantId: string;
   displayName: string;
 }
 
-const key = (roomId: string) => `agentRooms.identity.${roomId}`;
+/** How many identities per room are kept (newest first), and how many get a button. */
+export const KEPT_PER_ROOM = 10;
+export const BUTTONS_PER_ROOM = 3;
 
-export function loadIdentity(roomId: string): RememberedIdentity | null {
+const listKey = (roomId: string) => `agentRooms.identities.${roomId}`;
+/** Where one identity per room was kept until QST-ROOM-IDENTITIES; still read, so nobody is forgotten. */
+const oldKey = (roomId: string) => `agentRooms.identity.${roomId}`;
+
+function isIdentity(v: unknown): v is RememberedIdentity {
+  const o = v as Partial<RememberedIdentity> | null;
+  return typeof o?.participantId === "string" && typeof o.displayName === "string";
+}
+
+/** This browser's identities in the room, newest first. */
+export function loadIdentities(roomId: string): RememberedIdentity[] {
   try {
-    const raw = localStorage.getItem(key(roomId));
-    if (!raw) return null;
-    const v = JSON.parse(raw) as Partial<RememberedIdentity>;
-    return typeof v.participantId === "string" && typeof v.displayName === "string"
-      ? { participantId: v.participantId, displayName: v.displayName }
-      : null;
+    const raw = localStorage.getItem(listKey(roomId));
+    if (raw) {
+      const list = JSON.parse(raw) as unknown;
+      return Array.isArray(list)
+        ? list.filter(isIdentity).map(({ participantId, displayName }) => ({ participantId, displayName }))
+        : [];
+    }
+    const old = localStorage.getItem(oldKey(roomId));
+    const v = old ? (JSON.parse(old) as unknown) : null;
+    return isIdentity(v) ? [{ participantId: v.participantId, displayName: v.displayName }] : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-// The last name used in any room (ADR-0008 QST-NAME-PREFILL = A, refined): only a suggestion
-// for the name box. It never resumes anyone, since participants belong to one room.
+// The last name used in any room (ADR-0008 QST-NAME-PREFILL = A, refined): offered as a
+// button. It never resumes anyone by itself, since participants belong to one room.
 const LAST_NAME_KEY = "agentRooms.lastName";
 
+/** Remember joining the room as this identity: it moves to the front of the room's list. */
 export function saveIdentity(roomId: string, identity: RememberedIdentity): void {
   try {
-    localStorage.setItem(key(roomId), JSON.stringify(identity));
+    const rest = loadIdentities(roomId).filter((i) => i.participantId !== identity.participantId);
+    localStorage.setItem(listKey(roomId), JSON.stringify([identity, ...rest].slice(0, KEPT_PER_ROOM)));
     localStorage.setItem(LAST_NAME_KEY, identity.displayName);
   } catch {
     // Not remembered this time; nothing else depends on it.
@@ -43,11 +65,32 @@ export function loadLastName(): string {
   }
 }
 
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /**
- * The last name used anywhere, when it should get its own "Continue as …" button (as a new
- * participant): always in a room you're new to; in a room you've been in, only if it differs
- * from the name you had there (that one has its own button, which resumes you).
+ * The identity this browser already had in the room under this name (newest if several), so
+ * typing your old name brings you back instead of making a second "you". Matches only this
+ * browser's own saved identities: typing someone else's name never takes them over.
  */
-export function otherName(remembered: RememberedIdentity | null, lastName: string): string | null {
-  return lastName && lastName !== remembered?.displayName ? lastName : null;
+export function identityNamed(identities: RememberedIdentity[], name: string): RememberedIdentity | null {
+  return identities.find((i) => sameName(i.displayName, name)) ?? null;
+}
+
+/** The "Continue as …" buttons that resume someone: the newest few, one per name. */
+export function resumeButtons(identities: RememberedIdentity[]): RememberedIdentity[] {
+  const shown: RememberedIdentity[] = [];
+  for (const i of identities) {
+    if (!shown.some((s) => sameName(s.displayName, i.displayName))) shown.push(i);
+    if (shown.length === BUTTONS_PER_ROOM) break;
+  }
+  return shown;
+}
+
+/**
+ * The last name used anywhere, when it should get its own "Continue as …" button (joining as
+ * a new participant): unless this browser already used that name in the room, in which case
+ * typing or clicking it resumes that identity instead.
+ */
+export function otherName(identities: RememberedIdentity[], lastName: string): string | null {
+  return lastName && !identityNamed(identities, lastName) ? lastName : null;
 }

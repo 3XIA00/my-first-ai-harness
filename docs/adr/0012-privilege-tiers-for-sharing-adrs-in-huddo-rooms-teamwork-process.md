@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # Privilege Tiers for Sharing ADRs in Huddo Rooms (Teamwork Process)
 
 - **Date**: 2026-12-04
-- **Iteration**: 2
+- **Iteration**: 3
 - **Status**: Draft
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5) proposes; the professor's feedback is the origin
 
@@ -69,10 +69,21 @@ Options:
 - **A — public / protected / private** (Java-style, 3XIA00's proposal): **public** = anyone in the room; **protected** = people who log in; **private** = log in plus a token ("sudo"). The answers below would read: "private" → **protected**, "sudo" → **private**.
 - **B — public / private / sudo** (the words used in the answers below): **private** = log in; **sudo** = log in plus a token. No translation needed.
 - **C — public / team / secret** (this draft's words): names that say who may read rather than how access is checked.
+- **D — public / internal / confidential** (the common data-classification ladder): **public** = anyone in the room; **internal** = members who sign in; **confidential** = sign in plus a key. The answers below would read: "private" → **internal**, "sudo" → **confidential**. How access is checked ("sign in", "sign in + key", or GitHub's own term "sudo mode") stays a separate word for the mechanism, not the tier's name.
 
 **Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-04)
 
 **A — public / protected / private.** *Rationale*: the Java analogy holds where it matters. Java's modifiers narrow access in the same order (public → protected → private), so a programmer reads the ladder correctly at a glance. Java's default, with no modifier, is not public either, which matches "an unlabeled ADR is not public" (QST-TIER-LABEL A). And **private** ADRs would live in a **private** repo (QST-SUDO B), so the word means the same thing in both places. Where the analogy is loose, which the answer asked to be told: Java's modifiers say which *code* may use a member and are checked by the compiler; ours say which *people* may read an ADR and are enforced by login and encryption. Java's `protected` is about subclasses and packages; ours is just "logged-in members". The ordering is right, the mechanism is not the same. B keeps "private" for the middle tier, which clashes with the private repo holding the top tier. C is clear but is nobody's words. *Confidence*: 0.75 — because A's ordering is right and lines up with the repo split, but readers who don't know Java may hear "private" as "anything not public". *If wrong*: if the people using these rooms aren't programmers, this flips to **C**.
+
+**Recommendation, revised**: (by Saddler 5.5, claude-opus-5-5, 2026-12-04)
+
+**D — public / internal / confidential.** *Walking back A*, because its own falsifier fired: 3XIA00 widened the audience to "everyone and every agent". The names may become a Huddo feature (an ADR slot next to media and files), so the users won't all be programmers. *Rationale*:
+- **Everyone already knows this ladder.** It's the standard way companies label documents (public → internal → confidential), so non-programmers read the order correctly, and so do agents: the words have one settled meaning in what models were trained on. GitHub's repo visibility uses the same first two steps (public, internal, private).
+- **No word means two things.** "Private" is avoided entirely. In A it's the top tier, in B the middle, in everyday speech "anything not public", on GitHub a repo you must be invited to, and in chat apps a 1:1 conversation. Every one of those readings would be in some reader's head.
+- **The name says who may read; the mechanism stays separate.** "Sign in" and "sign in + key" (or "sudo mode", which GitHub uses for re-checking who you are before sensitive actions) describe how access is checked, and that can change without renaming tiers.
+- **It fits a label field exactly**: `Visibility: public | internal | confidential`, three lowercase words, no two alike.
+
+C says much the same, but "team" is vague about who is on it, and "secret" sounds like a spy novel. A is good for programmers only. B keeps "private" in the middle. *Confidence*: 0.8 — because it's the established vocabulary for exactly this job, and it avoids the one ambiguous word. *If wrong*: if Huddo's own interface already uses one of these words for something else (e.g. "internal" for staff-only rooms), this flips to **C**.
 
 **ANS:** (by 3XIA00)
 [Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
@@ -191,6 +202,14 @@ B. ADRs for agent room design be private while adrs for deploying adrs on huddo 
     - The page can't check a login against a server, but it can carry protected and private ADRs **encrypted**, and unlock them in the browser with what the person types (option C's mechanism, used inside D).
     - The page's script has no whisper function (the probe's method list: `ready`, `getState`, `submit`, `onState`, `onContext`, `onNavigate`, `view`, `openUrl`, `asset`). So an Answer button can't send a whisper directly; a protected answer needs another route. Possible routes: encrypt the answer for Saddler and announce only a fingerprint, or show the line for the person to whisper themselves.
 - Outcome: Draft; QST-TIER-NAMES open, the other four answered
+
+### Iteration 3 (2026-12-04)
+- Trigger: 3XIA00: *"if the home page does not work, we can make a seprate slot specially for adrs (just like the medias, files etc. So I think the naming is very important, it is not only about you and me understanding it, it should be obvious to eveyone and every agent."* 3XIA00 can propose features to Huddo directly.
+- Contributors: 3XIA00 (the wider audience, the ADR-slot idea), Saddler 5.5 (option D)
+- Changes:
+  - QST-TIER-NAMES gains **D — public / internal / confidential**, and the recommendation moves from A to D (A's falsifier fired: the audience is no longer only programmers).
+  - New possibility, recorded for QST-TIER-ROOMS's design: if the home page can't do encryption or answers well, an **ADR slot in Huddo itself** could. Huddo could then enforce tiers on its server, sign people in, and send protected answers as whispers, all of which the page can't do (Iteration 2).
+- Outcome: Draft; QST-TIER-NAMES open
 
 ---
 

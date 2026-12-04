@@ -71,8 +71,28 @@ B. I am thinking remember by broswer, so when you click a link, there will be ex
 
 ---
 
+### QST-NAME-PREFILL: Should the name box be filled in with the last name you used, in any room?
+- Status: unanswered
+- Why asking: 3XIA00 (Huddo room, 2026-12-03) reported a friend's name "did not show up" when he joined 3XIA00's room. It wasn't a bug: it was his first time in that room, and names are remembered **per room** (QST-RESUME-SCOPE = B). 3XIA00 then said: "I do prefer the name box filled in with the last name used in any room. Typing everytime joining a new room is a bit boring." This question records that as a decision, with the details it needs.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Fill in the last name, only in rooms you're new to**: the browser also remembers the last name you used anywhere. In a room where you've never been, the name box starts filled with it; you can press Join or change it. You join as a **new participant** under that name (participants belong to one room). In a room where you *have* been, nothing changes: "Continue as …" stays the way back, and the box stays empty, so pressing Enter can't make a second "you" with the same name whose old messages aren't "mine".
+- **B — Fill in the last name everywhere**: as A, but the box is also filled in rooms where "Continue as …" is shown. Same behavior every time, but in a room you've been in, pressing Join instead of "Continue as …" makes a duplicate of you.
+- **C — Skip the name screen**: in a new room, join straight away under the last name; changing it means a "Not you? Change name" link. Fastest, but on a shared computer (a lab machine) the next person joins as you without noticing.
+- **D — Keep it as it is**: per room only; type a name in every new room.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-03)
+**A — Fill in the last name, only in rooms you're new to.** *Rationale*: it removes the typing 3XIA00 asked about, keeps the visitor's choice on screen (the shared-computer worry from QST-RESUME-SCOPE's recommendation), and avoids the duplicate-participant trap that B opens in rooms with "Continue as …" (`src/client/App.tsx`, the name screen). It's a page-only change: one more `localStorage` key next to the per-room identity in `src/client/identity.ts`; no server or protocol change. *Confidence*: 0.75 — because the pieces are already there; the remaining doubt is whether "filled in" should also mean pre-selected text, which is a detail. *If wrong*: if friends find even one click too many, this flips to **C**.
+
+**ANS:** (by 3XIA00)
+[Fill this in]
+
+---
+
 ## Observation log
 
+* **2026-12-03, a "name not remembered" report**: 3XIA00 (Huddo room) reported that a friend joining 3XIA00's room didn't see his name. The live page has the per-room memory (checked in the deployed bundle); it was his first time in that room, so this is QST-RESUME-SCOPE = B working as decided. 3XIA00 then asked for the last name to carry over to new rooms; that's QST-NAME-PREFILL (open, answered from the Huddo room's home page).
 * **2026-12-01, built** (3XIA00: "build it now"):
   - **Server**: `join` accepts a `participantId`, resumed only if it's a human participant of *that* room (`RoomService.resumeHuman`), otherwise a new participant.
   - **Page**:

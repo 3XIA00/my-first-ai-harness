@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in a Huddo Team Room (Teamwork Process)
 
 - **Date**: 2026-12-03
-- **Iteration**: 9
+- **Iteration**: 10
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -271,6 +271,17 @@ NOT: room suggestions for QST-ANSWER-TYPOS (for reference; 3XIA00 decides)
 - Changes:
   - `adr-home sync` filed it as a room suggestion under the question's closing `---`, and left the answer slot and status alone. This is the first live run of the "others suggest, 3XIA00 decides" rule. Earlier, the same session showed the other half: 3XIA00's answer to ADR-0008 QST-NAME-PREFILL went straight into the ANS slot.
 - Outcome: Implemented; QST-ANSWER-TYPOS still open for 3XIA00, now with one suggestion beside it
+
+### Iteration 10 (2026-12-04)
+- Trigger: 3XIA00 (screenshot): a long answer to ADR-0008 QST-NAME-PREFILL showed "Not sent (announce is limited to 280 characters)". 3XIA00 shortened it to get it through, so its last sentence ("So that user can choose between them.") never reached the ADR.
+- Contributors: 3XIA00 (report), Saddler 5.5 (diagnosis, fix)
+- Diagnosis: **our bug, not Huddo's.** Huddo caps the line a home page may `announce` at 280 characters; a typed chat message may hold 3,000. The `announce` option isn't in Huddo's docs (we found it by probing, Iteration 4), and we never checked its limit: the page sent any answer up to 2,500 characters as one announce. So no report to Huddo. The limit is part of a feature we found ourselves, and a short cap on a page's announcement line is reasonable.
+- Changes:
+  - **Answer button**: an answer that doesn't fit goes as numbered parts, `ADR-ANSWER ADR-NNNN QST-X (1/n): …`, one announce each, sent in order, split at spaces. Each part is still credited by Huddo to whoever clicked, so the trust model is unchanged. Sizes are counted in UTF-8 bytes, so parts fit whether Huddo counts characters or bytes (the em dash in option labels is 3 bytes).
+  - **Sync** joins a complete set from one sender into one answer. Parts from different senders never mix: a friend's "(2/2)" can't finish 3XIA00's answer. While a set is still arriving, sync re-reads from its first part next time, for up to 10 minutes, after which the set is dropped.
+  - **Tests**: a regression test sends 3XIA00's exact answer through the page against a stand-in Huddo that enforces the 280 limit, then rejoins it with sync and gets the exact text back. It was confirmed failing on the old page with the same error. Sync tests cover a set that is still arriving, a set with a part from someone else, and a set that was abandoned.
+  - Hand-typed answers stay one line (a typed message holds 3,000 characters); the page's "type this instead" fallback still shows one line.
+- Outcome: Implemented. The fix reaches the room when the home page is republished. A live check of a long answer in Huddo is still to do.
 
 ---
 

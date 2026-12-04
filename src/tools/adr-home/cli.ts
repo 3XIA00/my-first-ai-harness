@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { formFor, formHeadline } from "./forms.ts";
 import { parseAdr, type Adr } from "./parse.ts";
 import { renderHome } from "./render.ts";
-import { addSuggestion, decide, formAnswerWins, isoDate, type HuddoMessage, type PostedForm } from "./sync.ts";
+import { addSuggestion, collectAnswers, decide, formAnswerWins, isoDate, type HuddoMessage, type PostedForm } from "./sync.ts";
 
 const ADR_DIR = "docs/adr";
 const WORK_DIR = join(ADR_DIR, ".working");
@@ -160,7 +160,11 @@ function cmdSync() {
       `ANSWER ADR-${adr.number} ${q.handle}${q.answer ? " (replaced an earlier answer: log it in the iteration)" : ""}: ${action.text.replace(/\n/g, " / ")}`,
     );
   }
-  state.lastSeq = Math.max(state.lastSeq, ...messages.map((m) => m.seq));
+  // A long answer whose parts are still arriving is read again next time, from its first part.
+  const { waitingFrom } = collectAnswers(messages, state.forms);
+  if (waitingFrom !== null) console.log(`waiting for the rest of a long answer (starts at #${waitingFrom})`);
+  const readUpTo = Math.max(state.lastSeq, ...messages.map((m) => m.seq));
+  state.lastSeq = waitingFrom !== null ? Math.min(readUpTo, waitingFrom - 1) : readUpTo;
   saveState(state);
 }
 

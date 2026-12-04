@@ -8,7 +8,7 @@
 // An answer arrives either as an `ADR-ANSWER ADR-NNNN QST-…: text` line (the home page's
 // Answer button, or typed by hand; answers.ts) or as a reply to a chat form Saddler posted.
 // Nothing else a room message says is acted on, and answers are only ever used as text.
-import { parseAnswerLine } from "./answers.ts";
+import { joinParts, parseAnswerLine } from "./answers.ts";
 import { answerText } from "./forms.ts";
 import { findQuestionBlocks, SUGGESTIONS_HEADER } from "./parse.ts";
 
@@ -39,28 +39,70 @@ export function isAgentSlug(slug: string): boolean {
   return slug.startsWith("huddo-");
 }
 
-/** The question a message answers and the answer text, or null if it isn't an ADR answer. */
-function answerIn(m: HuddoMessage, forms: Record<string, PostedForm>): { form: PostedForm; text: string } | null {
-  if (m.formResponse) {
-    const form = forms[m.formResponse.questionId];
-    return form ? { form, text: answerText(m.formResponse.values) } : null;
+interface Found {
+  m: HuddoMessage;
+  form: PostedForm;
+  text: string;
+}
+
+/** How long a long answer's parts may take to all arrive before the set counts as abandoned. */
+export const PARTS_WAIT_MS = 10 * 60_000;
+
+/**
+ * The answers in these messages. A long answer arrives as parts "(1/n)" … "(n/n)" from one
+ * sender (answers.ts); it counts once all n have arrived, in order, as one answer carried by
+ * the last part. `waitingFrom` is the seq of the first part of a set still arriving (so sync
+ * can read it again next time), unless it has waited longer than PARTS_WAIT_MS.
+ */
+export function collectAnswers(
+  messages: HuddoMessage[],
+  forms: Record<string, PostedForm>,
+  now = Date.now(),
+): { found: Found[]; waitingFrom: number | null } {
+  const found: Found[] = [];
+  const open = new Map<string, { n: number; texts: string[]; first: HuddoMessage }>();
+  for (const m of [...messages].sort((a, b) => a.seq - b.seq)) {
+    if (m.formResponse) {
+      const form = forms[m.formResponse.questionId];
+      if (form) found.push({ m, form, text: answerText(m.formResponse.values) });
+      continue;
+    }
+    const line = parseAnswerLine(m.text ?? "");
+    if (!line) continue;
+    const form = { adr: line.adr, handle: line.handle };
+    if (!line.part) {
+      found.push({ m, form, text: line.text });
+      continue;
+    }
+    const key = `${m.sender}|${form.adr}|${form.handle}`;
+    const { i, n } = line.part;
+    if (i === 1) open.set(key, { n, texts: [], first: m });
+    const set = open.get(key);
+    if (!set || set.n !== n || set.texts.length !== i - 1) {
+      open.delete(key); // a gap or a mix-up: drop the set rather than guess
+      continue;
+    }
+    set.texts.push(line.text);
+    if (set.texts.length === n) {
+      found.push({ m, form, text: joinParts(set.texts) });
+      open.delete(key);
+    }
   }
-  const line = parseAnswerLine(m.text ?? "");
-  return line ? { form: { adr: line.adr, handle: line.handle }, text: line.text } : null;
+  const waiting = [...open.values()].filter((s) => now - s.first.sentAt < PARTS_WAIT_MS).map((s) => s.first.seq);
+  return { found, waitingFrom: waiting.length ? Math.min(...waiting) : null };
 }
 
 /**
  * Decide what each answer means. As Huddo does for forms, only each person's latest answer
  * to a question counts.
  */
-export function decide(messages: HuddoMessage[], forms: Record<string, PostedForm>, self: string): Action[] {
-  const latest = new Map<string, { m: HuddoMessage; form: PostedForm; text: string }>();
-  for (const m of messages) {
-    const found = answerIn(m, forms);
-    if (!found) continue;
+export function decide(messages: HuddoMessage[], forms: Record<string, PostedForm>, self: string, now = Date.now()): Action[] {
+  const latest = new Map<string, Found>();
+  for (const found of collectAnswers(messages, forms, now).found) {
+    const m = found.m;
     const key = `${found.form.adr}|${found.form.handle}|${m.sender}`;
     const prev = latest.get(key);
-    if (!prev || m.sentAt >= prev.m.sentAt) latest.set(key, { m, ...found });
+    if (!prev || m.sentAt >= prev.m.sentAt) latest.set(key, found);
   }
 
   const actions: Action[] = [];

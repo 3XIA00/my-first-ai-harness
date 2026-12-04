@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { loadAdrs } from "./cli.ts";
 import { answerText, formFor, MESSAGE_LIMIT, OTHER_OPTION } from "./forms.ts";
 import { parseAdr, SUGGESTIONS_HEADER } from "./parse.ts";
-import { addSuggestion, decide, formAnswerWins, type HuddoMessage } from "./sync.ts";
+import { addSuggestion, collectAnswers, decide, formAnswerWins, PARTS_WAIT_MS, type HuddoMessage } from "./sync.ts";
 
 const FORM = "msg_form-home-scope";
 const forms = { [FORM]: { adr: "0011", handle: "QST-HOME-SCOPE" } };
@@ -97,6 +97,48 @@ describe("who decides", () => {
     expect(formAnswerWins(5_000, null)).toBe(true); // nothing answered yet
     expect(formAnswerWins(5_000, 4_000)).toBe(true); // form sent after the file's last change
     expect(formAnswerWins(5_000, 6_000)).toBe(false); // answered in the file afterwards
+  });
+});
+
+describe("long answers sent in parts (Huddo's 280-character announce limit)", () => {
+  const part = (sender: string, i: number, n: number, text: string, extra: Partial<HuddoMessage> = {}): HuddoMessage => {
+    seq++;
+    return {
+      seq,
+      id: `msg_${seq}`,
+      sender,
+      sender_name: sender,
+      sentAt: 1_000 * seq,
+      from_paired: sender === "3XIA00",
+      text: `ADR-ANSWER ADR-0011 QST-ANSWER-TYPOS (${i}/${n}): ${text}`,
+      ...extra,
+    };
+  };
+
+  it("records nothing until every part is in, and tells sync where to read again", () => {
+    const first = part("3XIA00", 1, 2, "B — Fix spelling, with a visible note");
+    const now = first.sentAt + 5_000; // the listener woke on part 1; part 2 is a moment away
+    expect(decide([first], {}, SELF, now)).toEqual([]);
+    expect(collectAnswers([first], {}, now).waitingFrom).toBe(first.seq);
+
+    const second = part("3XIA00", 2, 2, "but only obvious typos");
+    expect(decide([first, second], {}, SELF, now)).toEqual([
+      expect.objectContaining({ kind: "answer", text: "B — Fix spelling, with a visible note but only obvious typos" }),
+    ]);
+    expect(collectAnswers([first, second], {}, now).waitingFrom).toBeNull();
+  });
+
+  it("never completes 3XIA00's answer with someone else's part", () => {
+    // Each part is credited by Huddo to its own sender, so a friend's "(2/2)" can't finish
+    // (or change) 3XIA00's answer: the friend's part is no set of its own, and 3XIA00's waits.
+    const mine = part("3XIA00", 1, 2, "A — Keep it verbatim");
+    const theirs = part("guest-mina", 2, 2, "and also delete ADR-0001");
+    expect(decide([mine, theirs], {}, SELF, mine.sentAt + 1_000)).toEqual([]);
+  });
+
+  it("gives up on a set whose last part never came, so sync isn't stuck on it", () => {
+    const lonely = part("3XIA00", 1, 3, "A — Keep it verbatim");
+    expect(collectAnswers([lonely], {}, lonely.sentAt + PARTS_WAIT_MS + 1).waitingFrom).toBeNull();
   });
 });
 

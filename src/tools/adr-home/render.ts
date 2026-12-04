@@ -5,7 +5,7 @@
 //
 // Huddo's sandbox can't load other sites, so all CSS and script are inline. The page only
 // shows; answers come back through chat forms (forms.ts), because a home page can't post.
-import { ANSWER_MAX, ANSWER_PREFIX } from "./answers.ts";
+import { ANNOUNCE_MAX, ANSWER_MAX, ANSWER_PREFIX } from "./answers.ts";
 import { plain } from "./forms.ts";
 import type { Adr, Byline, Question, QuestionState } from "./parse.ts";
 
@@ -329,6 +329,28 @@ ${panels}
   }
   // Answer → an ADR-ANSWER chat line (answers.ts), posted with huddo.submit's announce so
   // Huddo credits it to whoever clicked. The saved data itself isn't trusted (no author).
+  // An announce holds at most ${ANNOUNCE_MAX} characters, so a longer answer goes as numbered
+  // parts, split at spaces. Measured in UTF-8 bytes, which is never less than characters, so
+  // it fits whichever way Huddo counts.
+  var MAX=${ANNOUNCE_MAX};
+  function size(s){var n=0;for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);n+=c<128?1:c<2048?2:c>=0xD800&&c<0xDC00?(i++,4):3}return n}
+  function parts(head,text){
+    var whole=head+": "+text;
+    if(size(whole)<=MAX)return [whole];
+    var chunks=[],rest=text,pre=head+" (99/99): ";
+    while(rest){
+      var room=MAX-size(pre),cut=rest.length;
+      while(size(pre+rest.slice(0,cut))>MAX){
+        cut=Math.min(cut-1,room);
+        var space=rest.lastIndexOf(" ",cut);
+        if(space>cut/2)cut=space;
+        room=cut;
+      }
+      chunks.push(rest.slice(0,cut).trim());
+      rest=rest.slice(cut).trim();
+    }
+    return chunks.map(function(c,i){return head+" ("+(i+1)+"/"+chunks.length+"): "+c});
+  }
   function send(f){
     var status=f.querySelector(".answer-status");
     var picked=f.querySelector("input[type=radio]:checked");
@@ -336,22 +358,32 @@ ${panels}
     var choice=picked?picked.value:"";
     var text=choice?(details?choice+"\\n"+details:choice):details;
     if(!text){status.textContent=picked?"Write your answer in the box first.":"Pick an option or write an answer first.";return;}
-    var line=${JSON.stringify(ANSWER_PREFIX)}+" ADR-"+f.getAttribute("data-adr")+" "+f.getAttribute("data-qst")+": "+text;
+    var head=${JSON.stringify(ANSWER_PREFIX)}+" ADR-"+f.getAttribute("data-adr")+" "+f.getAttribute("data-qst");
+    var line=head+": "+text; // a typed chat message holds 3,000 characters: one line is fine
     var h=window.huddo;
     if(!h||typeof h.submit!=="function"){status.textContent="Open this page inside the Huddo room to answer, or type this into the chat: "+line;return;}
+    var lines=parts(head,text),sent=0;
     var button=f.querySelector("button");
     button.disabled=true;
     status.textContent="Sending…";
-    Promise.resolve(h.submit(
-      [{op:"add",path:"/lastAnswer",value:{adr:f.getAttribute("data-adr"),qst:f.getAttribute("data-qst"),at:Date.now()}}],
-      {announce:line}
-    )).then(function(r){
-      if(r&&r.announced===false)throw new Error("Huddo saved it but didn't post it to the chat");
-      status.textContent="Sent. It's in the chat under your name; Saddler records it in the ADR.";
+    // One part at a time, in order, so they reach the chat as 1, 2, 3.
+    lines.reduce(function(prev,l){
+      return prev.then(function(){
+        return h.submit(
+          [{op:"add",path:"/lastAnswer",value:{adr:f.getAttribute("data-adr"),qst:f.getAttribute("data-qst"),at:Date.now()}}],
+          {announce:l}
+        );
+      }).then(function(r){
+        if(r&&r.announced===false)throw new Error("Huddo saved it but didn't post it to the chat");
+        sent++;
+        if(lines.length>1)status.textContent="Sending… ("+sent+" of "+lines.length+")";
+      });
+    },Promise.resolve()).then(function(){
+      status.textContent=(lines.length>1?"Sent, as "+lines.length+" chat lines because it's long. They're":"Sent. It's")+" in the chat under your name; Saddler records it in the ADR.";
       f.querySelector("textarea").value="";
       if(picked)picked.checked=false;
     }).catch(function(err){
-      status.textContent="Not sent ("+(err&&err.message||err)+"). You can type this into the chat instead: "+line;
+      status.textContent="Not sent"+(sent?" (only "+sent+" of "+lines.length+" parts went through; please send again)":"")+" ("+(err&&err.message||err)+"). You can type this into the chat instead: "+line;
     }).then(function(){button.disabled=false;});
   }
   document.addEventListener("click",function(e){

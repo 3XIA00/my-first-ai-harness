@@ -7,7 +7,7 @@ import { answerLine } from "./answers.ts";
 import { loadAdrs } from "./cli.ts";
 import { parseAdr, type Adr } from "./parse.ts";
 import { renderHome } from "./render.ts";
-import { addSuggestion } from "./sync.ts";
+import { addSuggestion, decide, type HuddoMessage } from "./sync.ts";
 
 const adrs = loadAdrs();
 
@@ -37,11 +37,15 @@ function withOneOpenQuestion(): Adr[] {
     }));
 }
 
-/** Stands in for Huddo's window.huddo; returns the announced lines. */
+/**
+ * Stands in for Huddo's window.huddo; returns the announced lines. Like the real one, it
+ * refuses an announce over 280 characters, with Huddo's own error text (seen 2026-12-03).
+ */
 function fakeHuddo(dom: JSDOM): string[] {
   const announced: string[] = [];
   (dom.window as unknown as { huddo: unknown }).huddo = {
     submit: (_ops: unknown, opts: { announce: string }) => {
+      if (opts.announce.length > 280) return Promise.reject(new Error("announce is limited to 280 characters"));
       announced.push(opts.announce);
       return Promise.resolve({ revision: 4, replayed: false, announced: true });
     },
@@ -172,5 +176,49 @@ describe("Regression tests", () => {
     box.querySelector("button")!.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(announced).toEqual([answerLine({ adr: "0011", handle: "QST-HOME-SCOPE" }, "A — Dashboard")]);
+  });
+
+  it("sends a long answer as parts that each fit Huddo's announce limit, and sync rejoins them exactly", async () => {
+    // Bug (reported by 3XIA00, 2026-12-03, screenshot): answering ADR-0008 QST-NAME-PREFILL
+    // with an option plus three sentences showed "Not sent (announce is limited to 280
+    // characters)". Huddo caps an announce line at 280 characters (a typed message may hold
+    // 3,000); the page sent the whole answer as one announce. 3XIA00 shortened the answer to
+    // get it through, and its last sentence never reached the ADR.
+    // Fixed: a long answer goes as "(1/n)" … "(n/n)" parts, each its own announce, so each is
+    // still credited to the clicker by Huddo; sync joins a complete set back into one answer.
+    // 3XIA00's words from the screenshot, typed as an "Other" answer to this test's open question.
+    const answer =
+      "A — Fill in the last name, only in rooms you're new to\n" +
+      "A but I want to change a little bit. If the last name is not the same as the last used name in the room, " +
+      "we show both global last used name and room last used name. So that user can choose between them.";
+    const { dom, doc } = open(renderHome(withOneOpenQuestion()));
+    const announced = fakeHuddo(dom);
+    const box = doc.querySelector<HTMLElement>("#q-0011-qst-home-scope .answer-box")!;
+    box.querySelector<HTMLInputElement>("input.other")!.checked = true;
+    box.querySelector("textarea")!.value = answer;
+    box.querySelector("button")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(box.querySelector(".answer-status")!.textContent).toMatch(/^Sent, as 2 chat lines/);
+    expect(announced.map((l) => l.slice(0, 41))).toEqual([
+      "ADR-ANSWER ADR-0011 QST-HOME-SCOPE (1/2):",
+      "ADR-ANSWER ADR-0011 QST-HOME-SCOPE (2/2):",
+    ]);
+    // Within the limit even counted in UTF-8 bytes (the em dash is 3), in case Huddo counts those.
+    for (const line of announced) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(280);
+
+    // The room delivers them as 3XIA00's messages; sync turns them back into the one answer.
+    const messages: HuddoMessage[] = announced.map((text, k) => ({
+      seq: 100 + k,
+      id: `msg_${k}`,
+      sender: "3XIA00",
+      sender_name: "3XIA00",
+      sentAt: Date.now() + k,
+      from_paired: true,
+      text,
+    }));
+    expect(decide(messages, {}, "huddo-saddler")).toEqual([
+      expect.objectContaining({ kind: "answer", msgId: "msg_1", text: answer }),
+    ]);
   });
 });

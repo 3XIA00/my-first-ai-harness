@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in a Huddo Team Room (Teamwork Process)
 
 - **Date**: 2026-12-03
-- **Iteration**: 11
+- **Iteration**: 12
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -147,9 +147,11 @@ Options:
 **A — Keep it verbatim.** *Rationale*: The answer slot is the one place in an ADR that holds the decider's own words, under their name. If Saddler edits them, a reader can no longer tell what the person actually said. "Obvious" fixes can also flip meaning ("now" ↔ "not", "can" ↔ "can't"), and Huddo answers arrive while nobody's watching the edit. Typos don't affect the parsers, and the Decision section already gives readers a clean restatement. B is a reasonable middle ground, but it puts Saddler's judgment inside someone else's quote. C keeps the words authentic, but it costs a round trip for every typo. *Confidence*: 0.65 — because authenticity points to A, but how polished the public ADRs should look is a matter of taste. *If wrong*: if the ADRs are mainly read by outsiders and polish matters more than verbatim records, this flips to **B**.
 
 **ANS:** (by 3XIA00)
-B. Just like my professor said, because the model shouldn't have to fossilize typos. I think the typos like "froms → forms" definately need to be fixed because it might affect understanding. Typos like "cant -> can't" does not matter. But to be unified, I would say fix typos with a visible notes.
+B. Just like my professor said, because the model shouldn't have to fossilize typos. I think the typos like "froms → forms" definitely need to be fixed because it might affect understanding. Typos like "cant -> can't" does not matter. But to be unified, I would say fix typos with a visible notes.
 
 ---
+
+NOT: spelling fixed in the answer above (QST-ANSWER-TYPOS B, at 3XIA00's request, 2026-12-04): definately → definitely
 
 NOT: room suggestions for QST-ANSWER-TYPOS (for reference; 3XIA00 decides)
 - Jérémie (2026-12-04): B — Fix spelling, with a visible note / Option B, because the model shouldn't have to fossilize typos.
@@ -298,6 +300,14 @@ NOT: room suggestions for QST-ANSWER-TYPOS (for reference; 3XIA00 decides)
   - The answer to this question was typed in the file by 3XIA00, not saved from the room, so it stays as written.
   - Noted while applying the rule: the Decision paragraph "Where people answer" already quoted QST-ANSWER-CHANNEL's answer with "forms" where the answer reads "froms". That silent fix in a quotation happened before this rule. It's now covered by this note.
 - Outcome: Implemented; no open questions left in this ADR
+
+### Iteration 12 (2026-12-04)
+- Trigger: 3XIA00: *"Please check the typos in my previous answer and fix them."*
+- Contributors: 3XIA00 (request), Saddler 5.5 (fix)
+- Changes: the rule applied to its own answer. QST-ANSWER-TYPOS's answer: **definately → definitely**, with the visible note after the block. Left as typed under the rule:
+  - "cant" and "froms → forms": quoted examples of typos, so they stay as written;
+  - "a visible notes" and "does not matter": grammar, not spelling.
+- Outcome: Implemented
 
 ---
 

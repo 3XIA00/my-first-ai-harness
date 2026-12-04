@@ -44,10 +44,10 @@ export function loadLastName(): string {
 }
 
 /**
- * What the name box starts with. In a room you're new to: your last name from anywhere. In a
- * room you've been in: empty if that name matches, since "Continue as …" already offers it and
- * a filled box would let Enter make a second you; if it differs, both are shown.
+ * The last name used anywhere, when it should get its own "Continue as …" button (as a new
+ * participant): always in a room you're new to; in a room you've been in, only if it differs
+ * from the name you had there (that one has its own button, which resumes you).
  */
-export function namePrefill(remembered: RememberedIdentity | null, lastName: string): string {
-  return lastName && lastName !== remembered?.displayName ? lastName : "";
+export function otherName(remembered: RememberedIdentity | null, lastName: string): string | null {
+  return lastName && lastName !== remembered?.displayName ? lastName : null;
 }

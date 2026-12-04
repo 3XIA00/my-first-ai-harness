@@ -137,42 +137,57 @@ describe("coming back to a room (ADR-0008)", () => {
     expect(rows[0].n).toBe(1);
   });
 
-  it("fills in your last name in a room you're new to, and offers both names where you used another (QST-NAME-PREFILL)", async () => {
-    // 3XIA00's report: a friend joining a new room had to type his name again.
+  it("offers your last name as a button in a room you're new to, and both names where you used another (QST-NAME-PREFILL)", async () => {
+    // 3XIA00's report: a friend joining a new room had to type his name again. 3XIA00's
+    // layout (2026-12-04, with a screenshot): "Continue as <name>" buttons, and an empty box
+    // for anything else.
     localStorage.clear(); // a browser that has never been in any room
-    const join = async (name?: string) => {
-      if (name !== undefined) fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: name } });
-      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
-      await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
-    };
+    const continueButtons = () =>
+      screen.queryAllByRole("button", { name: /^Continue as / }).map((b) => b.textContent);
     const nameBox = () => (screen.getByPlaceholderText("Your name") as HTMLInputElement).value;
+    const joined = () => screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+    const people = async (roomId: string) =>
+      (await pool.query("SELECT display_name FROM participants WHERE room_id = $1 ORDER BY created_at", [roomId])).rows.map(
+        (r: { display_name: string }) => r.display_name,
+      );
 
+    // First room ever: nothing to offer, just the box.
     const roomA = await openRoomPage();
     let page = render(<App />);
-    expect(nameBox()).toBe(""); // nothing to suggest yet
-    await join("Mina");
+    expect(continueButtons()).toEqual([]);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Mina" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    await joined();
     page.unmount();
 
-    // A new room: the box already says Mina, and Join just works.
+    // A room she's new to (say, one she just created): one click as Mina, the box stays empty.
     const roomB = await openRoomPage();
     page = render(<App />);
-    expect(screen.queryByRole("button", { name: /Continue as/ })).toBeNull();
-    expect(nameBox()).toBe("Mina");
-    await join(); // as Mina, without typing
+    expect(continueButtons()).toEqual(["Continue as Mina"]);
+    expect(nameBox()).toBe("");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue as Mina" })));
+    await joined();
     page.unmount();
+    expect(await people(roomB)).toEqual(["Mina"]);
 
-    // In room B she renames herself to "Mina L." for next time … (a new participant there)
+    // Back in room B: the same name once, as the button that resumes her.
     jsdom.reconfigure({ url: `http://localhost:${port}/#/r/${roomB}` });
     page = render(<App />);
-    expect(nameBox()).toBe(""); // same name as "Continue as Mina": empty, so Enter can't make a second Mina
-    await join("Mina L.");
+    expect(continueButtons()).toEqual(["Continue as Mina"]);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Mina L." } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    await joined();
     page.unmount();
 
-    // … then goes back to room A, where she was "Mina": both names are offered.
+    // Room A, where she was "Mina", while her last name is now "Mina L.": both buttons.
     jsdom.reconfigure({ url: `http://localhost:${port}/#/r/${roomA}` });
     render(<App />);
-    expect(screen.getByRole("button", { name: "Continue as Mina" })).toBeTruthy();
-    expect(nameBox()).toBe("Mina L.");
+    expect(continueButtons()).toEqual(["Continue as Mina", "Continue as Mina L."]);
+    expect(nameBox()).toBe("");
+    // "Mina L." is new to room A: a new participant, while "Mina" there stays who she was.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue as Mina L." })));
+    await joined();
+    expect(await people(roomA)).toEqual(["Mina", "Mina L."]);
   });
 });
 

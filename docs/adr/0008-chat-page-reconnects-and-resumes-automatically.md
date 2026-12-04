@@ -6,7 +6,7 @@
 
 * Status: Implemented
 * Deciders: Saddler 5.5 (claude-opus-5-5) proposed; 3XIA00 decided QST-RESUME-SCOPE, "build it now", and QST-NAME-PREFILL
-* Date: 2026-11-24 (built 2026-12-01; name box prefill 2026-12-04)
+* Date: 2026-11-24 (built 2026-12-01; last-name button 2026-12-04)
 
 **TL;DR**: When the chat connection drops (server restart or sleep, frozen background tab, laptop sleep, network change), the page reconnects by itself with backoff and **resumes as the same participant**, fetching anything it missed, instead of showing "Disconnected. Reload the page to rejoin."
 
@@ -39,7 +39,11 @@ Chosen: **reconnect + resume**:
 
 * **Protocol**: `join` gains an optional `participantId`. If it names an existing **human** participant **in that same room**, the server reuses it (no new row), which is the same idea the agent already uses for re-joining (ADR-0005). Otherwise `join` behaves as before. Participant ids are random UUIDs, as unguessable as room links, so knowing one already implies being that visitor.
 * **Page**: remembers its participant id (scope: QST-RESUME-SCOPE). When the socket closes unexpectedly, it shows "Reconnecting…" (not "Reload"), retries with backoff (1 s, 2 s, 4 s… up to 30 s, plus "Waking up the server…" when slow), and re-sends `join` with the remembered id. The `joined` reply carries the full recent history, which replaces the page's list, so anything missed while disconnected appears.
-* **Name box** (QST-NAME-PREFILL = A, refined): the browser also remembers the last name used in any room. The box starts with it in a room you're new to. In a room you've been in, it starts empty when that name is the room's "Continue as …" name, and filled when it differs, so both names are offered. Filling the box only suggests a name; joining with it makes a new participant in that room.
+* **Name screen** (QST-NAME-PREFILL = A, refined twice by 3XIA00): the browser also remembers the last name used in any room, and the screen offers one **"Continue as …" button per name**, above an empty name box for anything else:
+  - a room you're new to (including one you just created): "Continue as <last name>", which joins as a new participant under it;
+  - a room you've been in, with the same name: "Continue as <that name>", which resumes you;
+  - a room you've been in under a different name: both buttons, "Continue as <room name>" (resumes you) and "Continue as <last name>" (a new participant).
+  - The box always starts empty. *(Until 2026-12-04 evening the last name was filled into the box instead; replaced at 3XIA00's request.)*
 * **Also on**: the browser's `online` event (network back) and the tab becoming visible again (`visibilitychange`), so a frozen tab reconnects the moment someone looks at it.
 * **Tests**: a regression test for the report (the server drops every connection → the open page reconnects on its own, shows no "Reload", stays a single participant, and sees a message posted while it was disconnected). Plus a server test that a resume can't take over a participant from a *different* room.
 
@@ -73,7 +77,7 @@ B. I am thinking remember by broswer, so when you click a link, there will be ex
 ---
 
 ### QST-NAME-PREFILL: Should the name box be filled in with the last name you used, in any room?
-- Status: answered — A, refined: where the room's remembered name differs from the last name used anywhere, show both ("Continue as <room name>" and the box filled with the last name). Built 2026-12-04.
+- Status: answered — A, refined: where the room's remembered name differs from the last name used anywhere, show both. Built 2026-12-04; then, at 3XIA00's request the same day, the last name became its own "Continue as …" button instead of filling the box (Observation log).
 - Why asking: 3XIA00 (Huddo room, 2026-12-03) reported a friend's name "did not show up" when he joined 3XIA00's room. It wasn't a bug: it was his first time in that room, and names are remembered **per room** (QST-RESUME-SCOPE = B). 3XIA00 then said: "I do prefer the name box filled in with the last name used in any room. Typing everytime joining a new room is a bit boring." This question records that as a decision, with the details it needs.
 - Need: pick a letter (or override — any shape answers)
 
@@ -94,6 +98,10 @@ A but I want to change a little bit. If the last name is not the same as the las
 
 ## Observation log
 
+* **2026-12-04, the last name becomes a button** (3XIA00, after seeing the filled box: *"For creating room, it should like a button says continue as XXX, with a inbox for alternative. For rejoining a room, if the room last used name is different from global used name, there should be a button says continue as xxx, a button says continue as yyy, a inbox for alternative."*, with a screenshot of the "Continue as …" layout):
+  - `src/client/identity.ts`: `otherName(remembered, lastName)` replaces `namePrefill`; `src/client/App.tsx`: one "Continue as …" button per name, and the box starts empty.
+  - Why the filled box felt wrong: in a room 3XIA00 had just created, their name appeared already typed, which looked like browser autofill (the autofill bugs of the same day). A button says what it is.
+  - **Test** (rewritten; gate 70/70): first room, no buttons; a new room offers "Continue as Mina" and joins her as a new participant; back there, one button; in room A after she became "Mina L." elsewhere, both buttons, and "Continue as Mina L." adds a new participant while "Mina" stays. Confirmed failing on the filled-box version.
 * **2026-12-04, QST-NAME-PREFILL built** (3XIA00 answered from the Huddo room's home page: A, refined to show both names when they differ):
   - `src/client/identity.ts`: every join also saves `agentRooms.lastName`; `namePrefill(remembered, lastName)` gives the box's starting text (the last name, unless it equals the room's "Continue as …" name).
   - `src/client/App.tsx`: the name box starts with that text.

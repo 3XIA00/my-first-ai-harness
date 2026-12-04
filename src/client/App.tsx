@@ -12,7 +12,7 @@ import type {
   ServerEvent,
 } from "../shared/protocol.ts";
 import { Admin } from "./Admin.tsx";
-import { loadIdentity, loadLastName, namePrefill, saveIdentity, type RememberedIdentity } from "./identity.ts";
+import { loadIdentity, loadLastName, otherName, saveIdentity, type RememberedIdentity } from "./identity.ts";
 import { apiUrl, WAKING_HINT, WAKING_HINT_AFTER_MS, webSocketUrl } from "./config.ts";
 
 export function roomIdFromHash(hash: string): string | undefined {
@@ -104,9 +104,12 @@ function Room({ roomId }: { roomId: string }) {
 }
 
 /**
- * Pick a name. If this browser has been in the room before, also offer to continue as that
- * person (ADR-0008 QST-RESUME-SCOPE = B: the remembered identity *and* the name box, so a
- * different person on the same computer can still join under their own name).
+ * Pick a name. One "Continue as …" button per name this browser can offer, then the name box
+ * for anything else (ADR-0008):
+ *   - the name you had in this room: resumes that participant (QST-RESUME-SCOPE = B);
+ *   - the last name you used anywhere, if different: joins as a new participant under it
+ *     (QST-NAME-PREFILL, as 3XIA00 refined it on 2026-12-04).
+ * The box always starts empty, so a different person on the same computer can type their own.
  */
 function NamePrompt(props: {
   remembered: RememberedIdentity | null;
@@ -114,30 +117,35 @@ function NamePrompt(props: {
   onSubmit: (name: string) => void;
 }) {
   const { remembered, onContinue, onSubmit } = props;
-  const [name, setName] = useState(() => namePrefill(remembered, loadLastName()));
+  const [lastName] = useState(() => otherName(remembered, loadLastName()));
+  const [name, setName] = useState("");
   function submit(e: FormEvent) {
     e.preventDefault();
     if (name.trim()) onSubmit(name.trim());
   }
+  const offers = Boolean(remembered || lastName);
   return (
     <main className="card">
       <h1>Join the room</h1>
       {remembered && (
-        <>
-          <button className="continue" onClick={() => onContinue(remembered)}>
-            Continue as {remembered.displayName}
-          </button>
-          <p className="status">or join with a new name:</p>
-        </>
+        <button className="continue" onClick={() => onContinue(remembered)}>
+          Continue as {remembered.displayName}
+        </button>
       )}
+      {lastName && (
+        <button className="continue" onClick={() => onSubmit(lastName)}>
+          Continue as {lastName}
+        </button>
+      )}
+      {offers && <p className="status">or join with a new name:</p>}
       <form onSubmit={submit} className="row">
         {/* A chat display name, not a legal name: with no hint, Chrome offered the visitor's
-            saved name and credit cards here (3XIA00, 2026-12-03). The page fills in the last
+            saved name and credit cards here (3XIA00, 2026-12-03). The page offers the last
             name used itself (QST-NAME-PREFILL), so browser autofill adds nothing. */}
         <input
           name="displayName"
           autoComplete="off"
-          autoFocus={!remembered}
+          autoFocus={!offers}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Your name"

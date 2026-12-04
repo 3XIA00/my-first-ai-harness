@@ -159,6 +159,10 @@ button.continue {
   margin-bottom: 4px;
 }
 
+button.continue + button.continue {
+  margin-top: 6px;
+}
+
 .header-actions {
   display: flex;
   gap: 16px;

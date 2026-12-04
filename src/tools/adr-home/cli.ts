@@ -157,7 +157,8 @@ function cmdSync() {
       { encoding: "utf8" },
     );
     console.log(
-      `ANSWER ADR-${adr.number} ${q.handle}${q.answer ? " (replaced an earlier answer: log it in the iteration)" : ""}: ${action.text.replace(/\n/g, " / ")}`,
+      `ANSWER ADR-${adr.number} ${q.handle}${q.answer ? " (replaced an earlier answer: log it in the iteration)" : ""}: ${action.text.replace(/\n/g, " / ")}\n` +
+        "  → check its spelling: fix typos (never meaning) and leave a visible note (ADR-0011 QST-ANSWER-TYPOS B)",
     );
   }
   // A long answer whose parts are still arriving is read again next time, from its first part.

@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # ADR Dashboard in a Huddo Team Room (Teamwork Process)
 
 - **Date**: 2026-12-03
-- **Iteration**: 10
+- **Iteration**: 11
 - **Status**: Implemented
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -133,7 +133,7 @@ B. For now, only B, but leave the froms as backup in case we might need that in 
 ---
 
 ### QST-ANSWER-TYPOS: If an answer has a typo, should it be fixed when it's saved to the local ADR?
-- Status: unanswered
+- Status: answered — B, fix spelling with a visible note; for every typo, not only meaning-changing ones ("to be unified"). Jérémie's room suggestion was also B.
 - Why asking: The first answer given in the room (QST-ANSWER-CHANNEL, just above) reads "leave the froms as backup", which means *forms*. Today the sync writes answers exactly as typed, and the Decision section restates them in Saddler's words. An answer is the record of what a person said under their byline, but ADRs are also read by outsiders (the professor, the public GitHub repo), where typos look careless. This is the demo question for the room (3XIA00, 2026-12-03), answered from the home page.
 - Need: pick a letter (or override — any shape answers)
 
@@ -146,8 +146,8 @@ Options:
 
 **A — Keep it verbatim.** *Rationale*: The answer slot is the one place in an ADR that holds the decider's own words, under their name. If Saddler edits them, a reader can no longer tell what the person actually said. "Obvious" fixes can also flip meaning ("now" ↔ "not", "can" ↔ "can't"), and Huddo answers arrive while nobody's watching the edit. Typos don't affect the parsers, and the Decision section already gives readers a clean restatement. B is a reasonable middle ground, but it puts Saddler's judgment inside someone else's quote. C keeps the words authentic, but it costs a round trip for every typo. *Confidence*: 0.65 — because authenticity points to A, but how polished the public ADRs should look is a matter of taste. *If wrong*: if the ADRs are mainly read by outsiders and polish matters more than verbatim records, this flips to **B**.
 
-**ANS:** (by [name])
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+**ANS:** (by 3XIA00)
+B. Just like my professor said, because the model shouldn't have to fossilize typos. I think the typos like "froms → forms" definately need to be fixed because it might affect understanding. Typos like "cant -> can't" does not matter. But to be unified, I would say fix typos with a visible notes.
 
 ---
 
@@ -176,6 +176,12 @@ NOT: room suggestions for QST-ANSWER-TYPOS (for reference; 3XIA00 decides)
 **Forms and sync** (as proposed): one chat form per open question, a `choice` field (the options) plus a `textarea` (details or override). The sync loop runs while Saddler listens.
 
 **Where people answer** (QST-ANSWER-CHANNEL B, 3XIA00 from the room: *"For now, only B, but leave the forms as backup in case we might need that in the future."*): the home page's answer box is the way to answer. The chat-form code (`post-forms`) stays in the repo but isn't run; it's the fallback if Huddo changes the undocumented page API (Iteration 4). A hand-typed `ADR-ANSWER` line is accepted too, since `sync` reads every such line.
+
+**Typos in answers** (QST-ANSWER-TYPOS B, 3XIA00: *"the typos like "froms → forms" definately need to be fixed because it might affect understanding… But to be unified, I would say fix typos with a visible notes."*):
+- When Saddler saves an answer from the room, it fixes **spelling** in the `ANS:` text, all of it, not only typos that change the meaning. `sync` writes the answer as typed and its `ANSWER` line reminds Saddler to check; the fix is Saddler's step, because telling a typo from an intended word takes judgment.
+- **Never changed**: anything where the "fix" could change what was meant (a word that is a real word, e.g. "now"/"not", "can"/"can't"), grammar and wording, option letters, and names. If unsure, it stays as typed.
+- **The visible note** (Saddler's reading of "visible"; override if wrong): a line right after the question block's closing `---`, next to the answer where readers will see it, e.g. `NOT: spelling fixed in the answer above (QST-ANSWER-TYPOS B): froms → forms`. The same changes are listed in that ADR's iteration log, as option B says.
+- **Scope**: answers saved from now on. Answers already in the ADRs stay as they are unless 3XIA00 asks for a sweep.
 
 ---
 
@@ -282,6 +288,16 @@ NOT: room suggestions for QST-ANSWER-TYPOS (for reference; 3XIA00 decides)
   - **Tests**: a regression test sends 3XIA00's exact answer through the page against a stand-in Huddo that enforces the 280 limit, then rejoins it with sync and gets the exact text back. It was confirmed failing on the old page with the same error. Sync tests cover a set that is still arriving, a set with a part from someone else, and a set that was abandoned.
   - Hand-typed answers stay one line (a typed message holds 3,000 characters); the page's "type this instead" fallback still shows one line.
 - Outcome: Implemented. The fix reaches the room when the home page is republished. A live check of a long answer in Huddo is still to do.
+
+### Iteration 11 (2026-12-04)
+- Trigger: 3XIA00 answered QST-ANSWER-TYPOS in the ADR file: B, for all typos, "to be unified".
+- Contributors: 3XIA00 (decision), Jérémie (the room suggestion 3XIA00 cited), Saddler 5.5 (Decision text, sync reminder)
+- Changes:
+  - Decision section gains **Typos in answers**: Saddler fixes spelling in answers it saves, never meaning, and leaves a visible note next to the answer plus a line in the iteration log.
+  - `adr-home sync`'s `ANSWER` line now ends with a reminder to check spelling (QST-ANSWER-TYPOS B).
+  - The answer to this question was typed in the file by 3XIA00, not saved from the room, so it stays as written.
+  - Noted while applying the rule: the Decision paragraph "Where people answer" already quoted QST-ANSWER-CHANNEL's answer with "forms" where the answer reads "froms". That silent fix in a quotation happened before this rule. It's now covered by this note.
+- Outcome: Implemented; no open questions left in this ADR
 
 ---
 

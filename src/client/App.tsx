@@ -334,7 +334,11 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
       </ol>
       {status && <p className="status">{slow ? WAKING_HINT : status}</p>}
       <form onSubmit={submit} className="row composer">
+        {/* Tell browsers this is chat text: with no hint, Chrome guessed it was a card field
+            and offered saved credit cards (3XIA00, 2026-12-03). */}
         <input
+          name="message"
+          autoComplete="off"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={connected ? "Write a message" : me ? "Reconnecting…" : "Joining…"}

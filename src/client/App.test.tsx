@@ -258,4 +258,21 @@ describe("Regression tests", () => {
     ]);
     expect(rows[0].n).toBe(1);
   });
+
+  it("tells the browser the message box is chat text, so it doesn't offer saved credit cards", async () => {
+    // Bug (reported by 3XIA00, 2026-12-03, screenshot): clicking the message box made Chrome
+    // pop up the visitor's saved Visa cards. The box was a bare <input> with no name and no
+    // autocomplete hint, so Chrome's autofill guessed its purpose and guessed "card". A
+    // friend could pick a card by accident and post its details into the room.
+    // Fix: the box says what it is (name="message") and opts out of autofill
+    // (autocomplete="off"). jsdom has no autofill, so this checks the hint Chrome reads;
+    // whether the pop-up is gone is checked by hand in real Chrome after deploying.
+    await openRoomPage();
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Typist" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    const composer = await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+    expect(composer.getAttribute("autocomplete")).toBe("off");
+    expect(composer.getAttribute("name")).toBe("message");
+  });
 });

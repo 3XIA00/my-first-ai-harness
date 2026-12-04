@@ -20,9 +20,9 @@ The free server may take up to a minute to wake up.
  ┌──────────────────┐                   ┌──────────────────────────┐
  │ chat page        │                   │ agent harness            │
  │ (GitHub Pages)   │                   │ (npm run agent)          │
- └────────┬─────────┘                   │  → Claude Haiku 5.5      │
-          │ WebSocket                   │    via OpenRouter        │
-          ▼                             └────────────┬─────────────┘
+ └────────┬─────────┘                   └────────────┬─────────────┘
+          │ WebSocket                                │ MCP
+          ▼                                          │
  ┌───────────────────────────────────────────────────┴──────────┐
  │ room server (Render): rooms, live chat, MCP endpoint (/mcp)  │
  │ + demo agent for visitors when no owner agent is in the room │

@@ -25,6 +25,7 @@ The free server may take up to a minute to wake up.
           ▼                             └────────────┬─────────────┘
  ┌───────────────────────────────────────────────────┴──────────┐
  │ room server (Render): rooms, live chat, MCP endpoint (/mcp)  │
+ │ + demo agent for visitors when no owner agent is in the room │
  └──────────────────────────────┬───────────────────────────────┘
                                 ▼
                      Neon Postgres (rooms, messages)
@@ -37,6 +38,9 @@ The free server may take up to a minute to wake up.
 3. The **agent harness** wakes, fetches what's new (`get_messages(after_id)`), skips its own
    messages, builds the conversation (last 50 messages), asks the model, and posts the reply
    with `send_message`.
+
+When the owner's agent isn't in the room, the server's built-in **demo agent** (if switched on)
+answers instead; see *Two kinds of agent* below.
 
 The model never sees MCP: the harness decides *when* to speak and *what the model sees*, and
 the model only chooses the words. The harness also coalesces bursts (turns never overlap),

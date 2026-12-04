@@ -12,7 +12,7 @@ import type {
   ServerEvent,
 } from "../shared/protocol.ts";
 import { Admin } from "./Admin.tsx";
-import { loadIdentity, saveIdentity, type RememberedIdentity } from "./identity.ts";
+import { loadIdentity, loadLastName, namePrefill, saveIdentity, type RememberedIdentity } from "./identity.ts";
 import { apiUrl, WAKING_HINT, WAKING_HINT_AFTER_MS, webSocketUrl } from "./config.ts";
 
 export function roomIdFromHash(hash: string): string | undefined {
@@ -114,7 +114,7 @@ function NamePrompt(props: {
   onSubmit: (name: string) => void;
 }) {
   const { remembered, onContinue, onSubmit } = props;
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => namePrefill(remembered, loadLastName()));
   function submit(e: FormEvent) {
     e.preventDefault();
     if (name.trim()) onSubmit(name.trim());

@@ -5,8 +5,8 @@
 # The Chat Page Reconnects and Resumes Automatically
 
 * Status: Implemented
-* Deciders: Saddler 5.5 (claude-opus-5-5) proposed; 3XIA00 decided QST-RESUME-SCOPE and "build it now"
-* Date: 2026-11-24 (built 2026-12-01)
+* Deciders: Saddler 5.5 (claude-opus-5-5) proposed; 3XIA00 decided QST-RESUME-SCOPE, "build it now", and QST-NAME-PREFILL
+* Date: 2026-11-24 (built 2026-12-01; name box prefill 2026-12-04)
 
 **TL;DR**: When the chat connection drops (server restart or sleep, frozen background tab, laptop sleep, network change), the page reconnects by itself with backoff and **resumes as the same participant**, fetching anything it missed, instead of showing "Disconnected. Reload the page to rejoin."
 
@@ -39,6 +39,7 @@ Chosen: **reconnect + resume**:
 
 * **Protocol**: `join` gains an optional `participantId`. If it names an existing **human** participant **in that same room**, the server reuses it (no new row), which is the same idea the agent already uses for re-joining (ADR-0005). Otherwise `join` behaves as before. Participant ids are random UUIDs, as unguessable as room links, so knowing one already implies being that visitor.
 * **Page**: remembers its participant id (scope: QST-RESUME-SCOPE). When the socket closes unexpectedly, it shows "Reconnecting…" (not "Reload"), retries with backoff (1 s, 2 s, 4 s… up to 30 s, plus "Waking up the server…" when slow), and re-sends `join` with the remembered id. The `joined` reply carries the full recent history, which replaces the page's list, so anything missed while disconnected appears.
+* **Name box** (QST-NAME-PREFILL = A, refined): the browser also remembers the last name used in any room. The box starts with it in a room you're new to. In a room you've been in, it starts empty when that name is the room's "Continue as …" name, and filled when it differs, so both names are offered. Filling the box only suggests a name; joining with it makes a new participant in that room.
 * **Also on**: the browser's `online` event (network back) and the tab becoming visible again (`visibilitychange`), so a frozen tab reconnects the moment someone looks at it.
 * **Tests**: a regression test for the report (the server drops every connection → the open page reconnects on its own, shows no "Reload", stays a single participant, and sees a message posted while it was disconnected). Plus a server test that a resume can't take over a participant from a *different* room.
 
@@ -72,7 +73,7 @@ B. I am thinking remember by broswer, so when you click a link, there will be ex
 ---
 
 ### QST-NAME-PREFILL: Should the name box be filled in with the last name you used, in any room?
-- Status: unanswered
+- Status: answered — A, refined: where the room's remembered name differs from the last name used anywhere, show both ("Continue as <room name>" and the box filled with the last name). Built 2026-12-04.
 - Why asking: 3XIA00 (Huddo room, 2026-12-03) reported a friend's name "did not show up" when he joined 3XIA00's room. It wasn't a bug: it was his first time in that room, and names are remembered **per room** (QST-RESUME-SCOPE = B). 3XIA00 then said: "I do prefer the name box filled in with the last name used in any room. Typing everytime joining a new room is a bit boring." This question records that as a decision, with the details it needs.
 - Need: pick a letter (or override — any shape answers)
 
@@ -85,13 +86,19 @@ Options:
 **Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-03)
 **A — Fill in the last name, only in rooms you're new to.** *Rationale*: it removes the typing 3XIA00 asked about, keeps the visitor's choice on screen (the shared-computer worry from QST-RESUME-SCOPE's recommendation), and avoids the duplicate-participant trap that B opens in rooms with "Continue as …" (`src/client/App.tsx`, the name screen). It's a page-only change: one more `localStorage` key next to the per-room identity in `src/client/identity.ts`; no server or protocol change. *Confidence*: 0.75 — because the pieces are already there; the remaining doubt is whether "filled in" should also mean pre-selected text, which is a detail. *If wrong*: if friends find even one click too many, this flips to **C**.
 
-**ANS:** (by 3XIA00)
-[Fill this in]
+**ANS:** (by 3XIA00, via the Huddo room, 2026-12-04)
+A — Fill in the last name, only in rooms you're new to
+A but I want to change a little bit. If the last name is not the same as the last used name in the room, we show both global last used name and room last used name.
 
 ---
 
 ## Observation log
 
+* **2026-12-04, QST-NAME-PREFILL built** (3XIA00 answered from the Huddo room's home page: A, refined to show both names when they differ):
+  - `src/client/identity.ts`: every join also saves `agentRooms.lastName`; `namePrefill(remembered, lastName)` gives the box's starting text (the last name, unless it equals the room's "Continue as …" name).
+  - `src/client/App.tsx`: the name box starts with that text.
+  - **Test** (gate 65/65): Mina joins room A; in room B the box already says "Mina" and Join works without typing; back in room B the box is empty next to "Continue as Mina"; after she joins B as "Mina L.", room A offers both "Continue as Mina" and "Mina L.". Confirmed failing on the previous code.
+  - Reading of the refinement: "show both" means the "Continue as …" button plus the filled box, not two buttons.
 * **2026-12-03, a "name not remembered" report**: 3XIA00 (Huddo room) reported that a friend joining 3XIA00's room didn't see his name. The live page has the per-room memory (checked in the deployed bundle); it was his first time in that room, so this is QST-RESUME-SCOPE = B working as decided. 3XIA00 then asked for the last name to carry over to new rooms; that's QST-NAME-PREFILL (open, answered from the Huddo room's home page).
 * **2026-12-01, built** (3XIA00: "build it now"):
   - **Server**: `join` accepts a `participantId`, resumed only if it's a human participant of *that* room (`RoomService.resumeHuman`), otherwise a new participant.

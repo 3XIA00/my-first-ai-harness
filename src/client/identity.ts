@@ -22,10 +22,32 @@ export function loadIdentity(roomId: string): RememberedIdentity | null {
   }
 }
 
+// The last name used in any room (ADR-0008 QST-NAME-PREFILL = A, refined): only a suggestion
+// for the name box. It never resumes anyone, since participants belong to one room.
+const LAST_NAME_KEY = "agentRooms.lastName";
+
 export function saveIdentity(roomId: string, identity: RememberedIdentity): void {
   try {
     localStorage.setItem(key(roomId), JSON.stringify(identity));
+    localStorage.setItem(LAST_NAME_KEY, identity.displayName);
   } catch {
     // Not remembered this time; nothing else depends on it.
   }
+}
+
+export function loadLastName(): string {
+  try {
+    return localStorage.getItem(LAST_NAME_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * What the name box starts with. In a room you're new to: your last name from anywhere. In a
+ * room you've been in: empty if that name matches, since "Continue as …" already offers it and
+ * a filled box would let Enter make a second you; if it differs, both are shown.
+ */
+export function namePrefill(remembered: RememberedIdentity | null, lastName: string): string {
+  return lastName && lastName !== remembered?.displayName ? lastName : "";
 }

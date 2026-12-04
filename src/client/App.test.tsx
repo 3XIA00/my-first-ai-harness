@@ -136,6 +136,44 @@ describe("coming back to a room (ADR-0008)", () => {
     const { rows } = await pool.query("SELECT count(*)::int AS n FROM participants WHERE room_id = $1", [roomId]);
     expect(rows[0].n).toBe(1);
   });
+
+  it("fills in your last name in a room you're new to, and offers both names where you used another (QST-NAME-PREFILL)", async () => {
+    // 3XIA00's report: a friend joining a new room had to type his name again.
+    localStorage.clear(); // a browser that has never been in any room
+    const join = async (name?: string) => {
+      if (name !== undefined) fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: name } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+      await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+    };
+    const nameBox = () => (screen.getByPlaceholderText("Your name") as HTMLInputElement).value;
+
+    const roomA = await openRoomPage();
+    let page = render(<App />);
+    expect(nameBox()).toBe(""); // nothing to suggest yet
+    await join("Mina");
+    page.unmount();
+
+    // A new room: the box already says Mina, and Join just works.
+    const roomB = await openRoomPage();
+    page = render(<App />);
+    expect(screen.queryByRole("button", { name: /Continue as/ })).toBeNull();
+    expect(nameBox()).toBe("Mina");
+    await join(); // as Mina, without typing
+    page.unmount();
+
+    // In room B she renames herself to "Mina L." for next time … (a new participant there)
+    jsdom.reconfigure({ url: `http://localhost:${port}/#/r/${roomB}` });
+    page = render(<App />);
+    expect(nameBox()).toBe(""); // same name as "Continue as Mina": empty, so Enter can't make a second Mina
+    await join("Mina L.");
+    page.unmount();
+
+    // … then goes back to room A, where she was "Mina": both names are offered.
+    jsdom.reconfigure({ url: `http://localhost:${port}/#/r/${roomA}` });
+    render(<App />);
+    expect(screen.getByRole("button", { name: "Continue as Mina" })).toBeTruthy();
+    expect(nameBox()).toBe("Mina L.");
+  });
 });
 
 describe("room expiry label (ADR-0010)", () => {

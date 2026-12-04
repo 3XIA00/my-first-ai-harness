@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadAdrs } from "./cli.ts";
 import { answerText, formFor, MESSAGE_LIMIT, OTHER_OPTION } from "./forms.ts";
-import { parseAdr } from "./parse.ts";
+import { parseAdr, SUGGESTIONS_HEADER } from "./parse.ts";
 import { addSuggestion, decide, formAnswerWins, type HuddoMessage } from "./sync.ts";
 
 const FORM = "msg_form-home-scope";
@@ -111,8 +111,11 @@ describe("recording a suggestion in the ADR file", () => {
     const q = answerOf(text);
     expect(q.suggestions).toEqual(["Mina (2026-12-04): B — Open questions only / keep it short"]);
     expect(q.answer).toEqual(answerOf(original).answer);
-    // Only lines were added; every original line is still there, in order.
-    expect(text.split("\n").filter((l) => !l.startsWith("NOT: ") && !l.startsWith("- Mina") && l !== "")).toEqual(
+    // Only lines were added; every original line is still there, in order. Filter out exactly
+    // the added lines: the real file may already hold other questions' suggestion notes (it
+    // did from 2026-12-04, when a room member's suggestion landed under QST-ANSWER-TYPOS).
+    const added = (l: string) => l === SUGGESTIONS_HEADER(handle) || l.startsWith("- Mina");
+    expect(text.split("\n").filter((l) => !added(l) && l !== "")).toEqual(
       original.split("\n").filter((l) => l !== ""),
     );
   });

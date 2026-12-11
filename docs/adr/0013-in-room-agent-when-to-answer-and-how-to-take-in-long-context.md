@@ -9,7 +9,7 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # In-Room Agent: When to Answer and How to Take In Long Context
 
 - **Date**: 2026-12-11
-- **Iteration**: 1
+- **Iteration**: 2
 - **Status**: Draft
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
@@ -68,7 +68,7 @@ How we'll know it got better: QST-QUALITY-CHECK.
 ## Questions
 
 ### QST-LONG-INPUT: How should people give the agent long context?
-- Status: unanswered
+- Status: answered — B, refined: typing stays at 4,000 characters; .txt and .md files can be attached, not counted in the 4,000
 - Why asking: the professor had to split his context into 2 messages (4,000-character limit), and the one-line box drops line breaks from pasted text.
 - Need: pick a letter (or override — any shape answers)
 
@@ -82,12 +82,12 @@ Options:
 **A — Bigger limit + multi-line box.** *Rationale*: it fixes exactly what the professor hit (one message instead of two) and the line-break loss he would have hit next, with the smallest change. 20,000 characters fits a few pages; with the size budget (QST-CONTEXT-WINDOW) the agent always reads the newest message whole. B and C are good next steps once we see how people use long messages: C especially, if people keep re-pasting the same background. *Confidence*: 0.7 — because A is surely needed under any option, but whether 20,000 is the right number is a guess. *If wrong*: if people mostly paste *the same* background again and again, this flips to **C**; if they paste whole documents, to **B**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+B. I think 4000 for typing inbox(I think this is a reasonable length for hand written messages), but we add a function to allow attaching .txt and .md file. The file is not counted in the 4000 limit.
 
 ---
 
 ### QST-CONTEXT-WINDOW: What should the agent read on each reply, once messages can be long?
-- Status: unanswered
+- Status: answered — with a question back (how do Anthropic and OpenAI handle it?); researched and re-asked as QST-CONTEXT-RESEARCHED
 - Why asking: today it reads the last 50 messages (ADR-0006 QST-HISTORY-WINDOW, where 3XIA00 asked to keep this flexible). With long messages, 50 messages can be far more than the model should read: slower, costlier, and the newest message could be crowded out.
 - Need: pick a letter (or override — any shape answers)
 
@@ -100,12 +100,43 @@ Options:
 **B — A size budget.** *Rationale*: it's the direct answer to "messages can now be long": the bound moves from *count* to *size*, which is what cost and speed depend on. It's one function (`buildConversation` in `src/agent/conversation.ts`, shared by the demo agent and the harness), easy to test without a model. 30,000 tokens is well inside the model's window and leaves room for the reply. C is worth it only once rooms have long-running chats that outgrow the budget; today's rooms rarely do. *Confidence*: 0.75 — because B is clearly needed once A of QST-LONG-INPUT lands, but the budget number is a starting guess. *If wrong*: if people come back to the same room over days and expect it to remember the beginning, this flips to **C**.
 
 **ANS:** (by 3XIA00)
+I wonder how anthropic deals with this with claude code and claude.ai and how OpenAI deals with this with ChatGpt and Codex?
+
+---
+
+NOT: research for 3XIA00's question (Saddler 5.5, 2026-12-11, web search plus Anthropic's API reference). Official pages where they exist; third-party write-ups disagree on exact numbers, so only the shared pattern is relied on.
+
+| Product | Standing context, always read | When the chat gets too long | Big files |
+|---|---|---|---|
+| **Claude Code** | `CLAUDE.md` (survives every compaction) | **auto-compact**: near the window's limit, earlier conversation is replaced by a summary ([docs](https://code.claude.com/docs/en/context-window)) | read on demand by tools |
+| **claude.ai** | Project instructions and knowledge | on paid plans, **earlier messages are summarized** so the chat continues; otherwise "start a new chat" ([support](https://support.claude.com/en/articles/11647753-understanding-usage-and-length-limits)) | attachments count toward the window |
+| **ChatGPT** | Project instructions and files; saved memory (separate from the chat) | the **oldest messages drop out** silently; very long chats get "conversation too long" (third-party and forum reports; no official page found) | converted to text, or retrieved in snippets in Projects |
+| **Codex CLI** | `AGENTS.md` (re-read after compaction) | **auto-compaction** at a set share of the window, with a configurable summary prompt ([OpenAI on the Codex loop](https://openai.com/blog/unrolling-the-codex-agent-loop), [issue #4106](https://github.com/openai/codex/issues/4106)) | read on demand by tools |
+
+**The shared pattern**: (1) a little *standing* context that is always read; (2) the recent conversation read whole; (3) when it no longer fits, older parts are **summarized** (Claude Code, claude.ai, Codex) or **dropped** (ChatGPT). The Claude API offers the summarizing as a feature ("compaction"), but we call the model through OpenRouter, so we'd do it ourselves.
+
+**What differs for us**: those products run close to the model's full window (hundreds of thousands of tokens) because each user's plan pays. Ours is one shared key with a $5/month limit, so we want a smaller budget. It's cheap at our scale: the model we use costs about $0.10 per million input tokens, so reading 60,000 tokens costs about $0.006 per reply.
+
+### QST-CONTEXT-RESEARCHED: Given how others do it, what should the agent read on each reply?
+- Status: unanswered
+- Why asking: re-asks QST-CONTEXT-WINDOW with the research above, now that attached files (QST-LONG-INPUT) can be long too.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Size budget, oldest drop out (the ChatGPT way)**: newest messages first, up to about 60,000 tokens (roughly 240,000 characters; the newest message and its file always read whole). Anything older is forgotten silently. Simple and predictable.
+- **B — Size budget + a summary of what dropped out (the Claude Code / claude.ai / Codex way)**: like A, but when messages drop out, one extra model call folds them into a short running summary of the room (a few hundred words), which the agent reads first. The agent remembers the gist of a long room. Only rooms that outgrow the budget pay for it.
+- **C — Read almost everything**: a budget near the model's full window (hundreds of thousands of tokens), no summary. Nothing forgotten; up to about $0.05 per reply in a big room, so the $5/month limit could be reached by a few busy rooms.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-11)
+**B — Size budget + a summary of what dropped out.** *Rationale*: it's what three of the four products do, and the professor's use (feed it context, then talk about it) is exactly the case where silently forgetting the beginning (A) would look broken. Build it in two steps: the budget first (needed now, since files can be long), then the summary, which only rooms that outgrow 60,000 tokens ever use. C spends the shared key on rooms that don't need it. *Confidence*: 0.7 — because B matches the common practice and the professor's use, but a summary can lose a detail someone later asks about. *If wrong*: if the summaries keep losing what people ask about, this flips to **C** for small rooms; if no room ever outgrows the budget, the summary step is simply never built (A in practice).
+
+**ANS:** (by 3XIA00)
 [Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
 
 ---
 
 ### QST-WHEN-TO-ANSWER: How should the agent judge whether to answer now?
-- Status: unanswered
+- Status: answered — D, with a concern about fast rooms (answered in the note below)
 - Why asking: the professor's part 1 got a reply before part 2 arrived. More generally, not every message needs an answer ("ok thanks", "wait, one more thing…"), and in phase 2's shared room most won't. 3XIA00 asked for "self-judgment of answer or not".
 - Need: pick a letter (or override — any shape answers)
 
@@ -119,12 +150,21 @@ Options:
 **D — A + B.** *Rationale*: the professor's case is mostly a timing problem (A fixes it for free), and the rest is a judgment problem the model is already good at when asked (B, no extra call). Both live in the existing turn logic (`#turn` in `src/server/demo-agent.ts`, which already runs one turn at a time per room). In phase 2, the same "may decline" rule becomes "answer only if mentioned or clearly addressed", so B carries over. C costs a call per message for a judgment B gets inside the reply call. *Confidence*: 0.7 — because A + B covers both causes seen, but B's misjudgments need checking (QST-QUALITY-CHECK). *If wrong*: if the model declines too often or too rarely and prompting can't fix it, this flips to **C**, which can be tuned on its own.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+D. we let the model to decide answer or not. We might need a system prompt for this? Also for A, adding this might cause message flooding the model. Imagine: in a fast pace room, A and B are talking quickly. The model keeps receiving messages before it can actually sends a respond.
 
 ---
 
+NOT: spelling fixed in two answers (ADR-0011 QST-ANSWER-TYPOS B): lenth → length (QST-LONG-INPUT), pase → pace (QST-WHEN-TO-ANSWER).
+
+NOT: 3XIA00's questions in the QST-WHEN-TO-ANSWER answer, answered (Saddler 5.5, 2026-12-11):
+- *"We might need a system prompt for this?"* Yes: a short section in the agent's instructions (`src/agent/persona.md`) saying when to answer and when to send only `[no reply]`, with examples ("part 1 of 2", "ok thanks"). That's the whole mechanism for the model's side.
+- *"Message flooding … the model keeps receiving messages before it can actually send a response."* Two guards:
+  - **The wait has a ceiling.** The agent waits for 4 quiet seconds, but never more than 15 seconds after the first message it hasn't answered. So a fast room still gets an answer every 15 seconds at most; it is never starved.
+  - **One turn at a time, reading everything new.** The agent never runs two replies at once in a room (it already works this way). Messages that arrive while it's writing aren't lost: after posting, it checks for human messages newer than what it read, and if there are any, it takes one more turn that reads them all together and may answer, or decline. This also fixes the lost-part-2 bug found in Iteration 1.
+  - In a fast two-person chat, the model sees a *batch* of messages per turn, not each one; the per-room cap (20 replies an hour) still bounds the cost.
+
 ### QST-REPLY-DEPTH: How long and how deep should its answers be?
-- Status: unanswered
+- Status: answered — C
 - Why asking: the persona says "one to three sentences" and "don't do long documents", and replies are capped at 1,000 tokens. Right for chit-chat; wrong when someone pastes a few pages and asks about them, which is what the professor did.
 - Need: pick a letter (or override — any shape answers)
 
@@ -137,12 +177,12 @@ Options:
 **B — Match the input.** *Rationale*: the professor's experience is the product's first impression; an agent that reads three pages and answers in two sentences looks broken. B keeps chat light and lets the agent engage with material, with the persona (`src/agent/persona.md`) still ruling out coding and writing jobs as 3XIA00 decided (ADR-0006 QST-PERSONA). C is a cheap follow-up if B's answers on material are shallow. *Confidence*: 0.65 — because the change is clearly needed, but "how thorough" is a matter of taste, best judged by trying it. *If wrong*: if answers on material are still thin, this flips to **C**; if 3XIA00 wants the agent to stay a light chat companion, to **A**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+C. I think C is more reasonable than simply matching the input and add a cap.
 
 ---
 
 ### QST-QUALITY-CHECK: How do we check the agent actually got better?
-- Status: unanswered
+- Status: answered — B
 - Why asking: "performance" here means judgment (answer or not) and answer quality, which normal tests with a stand-in model can't measure. Measuring them needs real model calls, which spend credit (no live calls without 3XIA00's go-ahead).
 - Need: pick a letter (or override — any shape answers)
 
@@ -155,7 +195,7 @@ Options:
 **B — A + a small live check.** *Rationale*: A keeps the gate free and catches regressions in our code; B is the only way to see whether the *judgment* changes (QST-WHEN-TO-ANSWER B, QST-REPLY-DEPTH) actually work, and 15 cases read by a human is enough at this scale. The professor's split paste becomes one of the cases. *Confidence*: 0.75 — because A alone can't answer "did it get better", and C's grader adds a new thing to trust. *If wrong*: if the case list grows past what's comfortable to read by hand, this flips to **C**.
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+B makes sense to me
 
 ---
 
@@ -166,10 +206,19 @@ Decided so far (3XIA00, 2026-12-11):
 - **Focus**: the server's in-room agent (today's demo agent) is the product; a room works with nothing to install (the professor's "self-contained" point).
 - **Connect your own agent → backlog.** The MCP endpoint (`/mcp`, ADR-0005), the PC harness (`npm run agent`, ADR-0006), their tests, and the README's "Connect your own agent" section stay as they are and keep working. They get no new work until 3XIA00 brings them back. TD-1 (agent identity by display name) stays open and is not worked on, since it only blocks the backlog item.
 
-The rest waits for the answers above.
+From the answers (3XIA00, 2026-12-11):
+
+- **Long input** (QST-LONG-INPUT B, refined): typed messages stay at **4,000 characters**. The message box becomes **multi-line** anyway (Enter sends, Shift+Enter adds a line, pasted line breaks kept), since that part of A costs nothing and fixes lost line breaks. A **📎 button attaches a `.txt` or `.md` file**, not counted in the 4,000; it shows in the chat as the file's name, expandable to its text, and the agent reads its text.
+  - *Proposed default, to confirm*: at most **100,000 characters per file** (about 25,000 tokens, a long chapter), so one file always fits the reading budget. Rejected with a clear message above that.
+- **What the agent reads**: re-asked as QST-CONTEXT-RESEARCHED.
+- **When to answer** (QST-WHEN-TO-ANSWER D): wait for 4 quiet seconds (at most 15 seconds after the first unanswered message), then one model call that may answer or return only `[no reply]`. New messages that arrive while it's writing get a follow-up turn (fixes the lost-part-2 bug, with a regression test). Instructions for when to decline go in the persona.
+- **Reply depth** (QST-REPLY-DEPTH C): short and casual for chat, thorough when given material or a real question; still no coding or long writing jobs. Effort rises from `low` to `medium` when the newest message is long (over 1,500 characters, or a file).
+  - *Note*: the model's thinking counts toward the reply cap, so medium-effort replies get a cap of **4,000 tokens** (chat replies 2,000), or a thoughtful answer could be cut off mid-sentence.
+- **Quality check** (QST-QUALITY-CHECK B): the mechanics are tested in `just gate` with the stand-in model; a script of about 15 scripted chats runs against the real model **only when 3XIA00 says so**, and 3XIA00 reads the results.
 
 ---
 
 ## Iterations
 
 - **Iteration 1** (2026-12-11, Saddler 5.5): written from 3XIA00's relay of the professor's feedback. The backlog decision recorded; five questions asked. Code facts checked: the 4,000-character limit (`src/shared/protocol.ts`), the one-line message box (`src/client/App.tsx`), the 50-message window (`src/agent/conversation.ts`, `src/server/demo-agent.ts`), the immediate reply in `#turn`, the persona's length rules, and the 1,000-token reply cap.
+- **Iteration 2** (2026-12-11, Saddler 5.5): 3XIA00's answers recorded (LONG-INPUT B refined, WHEN-TO-ANSWER D, REPLY-DEPTH C, QUALITY-CHECK B); two spellings fixed with a note. QST-CONTEXT-WINDOW was answered with a question (how do Anthropic and OpenAI do it?): researched and re-asked as QST-CONTEXT-RESEARCHED. 3XIA00's flooding concern answered (a 15-second ceiling on the wait; one turn at a time that reads everything new). Proposed for confirmation: 100,000 characters per file; a 4,000-token cap on medium-effort replies.

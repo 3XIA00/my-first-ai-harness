@@ -2,14 +2,15 @@
 // files, so a path like /r/<id> would 404 on reload; everything after # stays in the browser):
 //   #/          → "Create a room" (you get a link to share)
 //   #/r/<id>    → pick a name, then chat in that room
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import type {
-  ChatMessage,
-  ClientEvent,
-  CreateRoomResponse,
-  Participant,
-  RoomExpiry,
-  ServerEvent,
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  type ChatMessage,
+  type ClientEvent,
+  type CreateRoomResponse,
+  MAX_MESSAGE_LENGTH,
+  type Participant,
+  type RoomExpiry,
+  type ServerEvent,
 } from "../shared/protocol.ts";
 import { Admin } from "./Admin.tsx";
 import {
@@ -311,13 +312,38 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  const tooLong = draft.trim().length > MAX_MESSAGE_LENGTH;
+  const canSend = connected && Boolean(draft.trim()) && !tooLong;
+
+  function send() {
     const body = draft.trim();
-    if (!body || !socketRef.current) return;
+    if (!canSend || !socketRef.current) return;
     socketRef.current.send(JSON.stringify({ type: "send", body } satisfies ClientEvent));
     setDraft("");
   }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    send();
+  }
+
+  // Enter sends; Shift+Enter starts a new line (ADR-0013). Not while an input method is still
+  // composing (Chinese, Japanese…): there, Enter confirms the characters being typed.
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  }
+
+  // Grow with the text, up to a limit (CSS max-height), then scroll.
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const box = draftRef.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${box.scrollHeight}px`;
+  }, [draft]);
 
   return (
     <main className="chat">
@@ -361,18 +387,28 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
         <li ref={bottomRef} className="anchor" aria-hidden="true" />
       </ol>
       {status && <p className="status">{slow ? WAKING_HINT : status}</p>}
+      {tooLong && (
+        <p className="status error">
+          {draft.trim().length.toLocaleString()} / {MAX_MESSAGE_LENGTH.toLocaleString()} characters. Shorten it, or
+          split it into parts.
+        </p>
+      )}
       <form onSubmit={submit} className="row composer">
         {/* Tell browsers this is chat text: with no hint, Chrome guessed it was a card field
-            and offered saved credit cards (3XIA00, 2026-12-03). */}
-        <input
+            and offered saved credit cards (3XIA00, 2026-12-03). A multi-line box, so pasted
+            text keeps its line breaks (ADR-0013). */}
+        <textarea
+          ref={draftRef}
           name="message"
           autoComplete="off"
+          rows={1}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
           placeholder={connected ? "Write a message" : me ? "Reconnecting…" : "Joining…"}
           disabled={!connected}
         />
-        <button type="submit" disabled={!connected || !draft.trim()}>
+        <button type="submit" disabled={!canSend}>
           Send
         </button>
       </form>

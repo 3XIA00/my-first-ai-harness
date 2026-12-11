@@ -112,7 +112,8 @@ body {
   border-top: 1px solid var(--border);
 }
 
-input {
+input,
+textarea {
   flex: 1;
   font: inherit;
   padding: 8px 10px;
@@ -207,4 +208,16 @@ button.link.expiry {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+/* The message box grows with the text (ADR-0013), up to about a third of the screen. */
+.composer {
+  align-items: flex-end;
+}
+
+textarea {
+  resize: none;
+  max-height: 35vh;
+  overflow-y: auto;
+  line-height: 1.4;
 }

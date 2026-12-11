@@ -114,6 +114,45 @@ describe("chat page", () => {
   });
 });
 
+describe("the message box (ADR-0013)", () => {
+  async function joined() {
+    localStorage.clear();
+    const roomId = await openRoomPage();
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Mina" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    const box = await screen.findByPlaceholderText("Write a message", {}, { timeout: 10_000 });
+    return { roomId, box };
+  }
+  const stored = async (roomId: string) =>
+    (await pool.query("SELECT body FROM messages WHERE room_id = $1 ORDER BY id", [roomId])).rows.map((r) => r.body);
+
+  it("keeps the line breaks of pasted text, and Enter sends it", async () => {
+    // The old one-line box dropped line breaks, so a pasted brief arrived as one long line.
+    const { roomId, box } = await joined();
+    fireEvent.change(box, { target: { value: "Agenda:\n1. budget\n2. dates" } });
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    await waitFor(async () => expect(await stored(roomId)).toEqual(["Agenda:\n1. budget\n2. dates"]), { timeout: 10_000 });
+  });
+
+  it("doesn't send on Shift+Enter, or on the Enter that confirms Chinese input", async () => {
+    const { roomId, box } = await joined();
+    fireEvent.change(box, { target: { value: "你好" } });
+    await act(async () => fireEvent.keyDown(box, { key: "Enter", shiftKey: true }));
+    await act(async () => fireEvent.keyDown(box, { key: "Enter", isComposing: true }));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await stored(roomId)).toEqual([]);
+    expect((box as HTMLTextAreaElement).value).toBe("你好"); // still there to finish
+  });
+
+  it("over 4,000 characters, says so and doesn't let it be sent (the server would refuse it)", async () => {
+    const { box } = await joined();
+    fireEvent.change(box, { target: { value: "x".repeat(4_001) } });
+    expect(screen.getByText(/4,001 \/ 4,000 characters/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe("coming back to a room (ADR-0008)", () => {
   it("offers 'Continue as …' when this browser has been in the room before, and resumes that person", async () => {
     const roomId = await openRoomPage();

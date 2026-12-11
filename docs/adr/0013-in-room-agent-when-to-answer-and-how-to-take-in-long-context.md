@@ -9,8 +9,8 @@ adr teaching map: the example is not the teaching — these are the up-links fro
 # In-Room Agent: When to Answer and How to Take In Long Context
 
 - **Date**: 2026-12-11
-- **Iteration**: 2
-- **Status**: Draft
+- **Iteration**: 3
+- **Status**: Accepted
 - **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
 
 **TL;DR**: The server's own in-room agent becomes the product (connecting your own agent moves to the backlog, kept as is). Next we make it better: let people paste long context in one message, choose what the agent reads by size instead of by message count, and let it judge when to answer.
@@ -118,7 +118,7 @@ NOT: research for 3XIA00's question (Saddler 5.5, 2026-12-11, web search plus An
 **What differs for us**: those products run close to the model's full window (hundreds of thousands of tokens) because each user's plan pays. Ours is one shared key with a $5/month limit, so we want a smaller budget. It's cheap at our scale: the model we use costs about $0.10 per million input tokens, so reading 60,000 tokens costs about $0.006 per reply.
 
 ### QST-CONTEXT-RESEARCHED: Given how others do it, what should the agent read on each reply?
-- Status: unanswered
+- Status: answered — B
 - Why asking: re-asks QST-CONTEXT-WINDOW with the research above, now that attached files (QST-LONG-INPUT) can be long too.
 - Need: pick a letter (or override — any shape answers)
 
@@ -131,7 +131,7 @@ Options:
 **B — Size budget + a summary of what dropped out.** *Rationale*: it's what three of the four products do, and the professor's use (feed it context, then talk about it) is exactly the case where silently forgetting the beginning (A) would look broken. Build it in two steps: the budget first (needed now, since files can be long), then the summary, which only rooms that outgrow 60,000 tokens ever use. C spends the shared key on rooms that don't need it. *Confidence*: 0.7 — because B matches the common practice and the professor's use, but a summary can lose a detail someone later asks about. *If wrong*: if the summaries keep losing what people ask about, this flips to **C** for small rooms; if no room ever outgrows the budget, the summary step is simply never built (A in practice).
 
 **ANS:** (by 3XIA00)
-[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+B makes sense
 
 ---
 
@@ -210,7 +210,7 @@ From the answers (3XIA00, 2026-12-11):
 
 - **Long input** (QST-LONG-INPUT B, refined): typed messages stay at **4,000 characters**. The message box becomes **multi-line** anyway (Enter sends, Shift+Enter adds a line, pasted line breaks kept), since that part of A costs nothing and fixes lost line breaks. A **📎 button attaches a `.txt` or `.md` file**, not counted in the 4,000; it shows in the chat as the file's name, expandable to its text, and the agent reads its text.
   - *Proposed default, to confirm*: at most **100,000 characters per file** (about 25,000 tokens, a long chapter), so one file always fits the reading budget. Rejected with a clear message above that.
-- **What the agent reads**: re-asked as QST-CONTEXT-RESEARCHED.
+- **What the agent reads** (QST-CONTEXT-RESEARCHED B): newest messages first, up to about **60,000 tokens** (the newest message and its file always read whole). In a room that outgrows that, what drops out is folded into a short running summary of the room (one extra model call when it happens), which the agent reads first. Built in two steps: the budget, then the summary.
 - **When to answer** (QST-WHEN-TO-ANSWER D): wait for 4 quiet seconds (at most 15 seconds after the first unanswered message), then one model call that may answer or return only `[no reply]`. New messages that arrive while it's writing get a follow-up turn (fixes the lost-part-2 bug, with a regression test). Instructions for when to decline go in the persona.
 - **Reply depth** (QST-REPLY-DEPTH C): short and casual for chat, thorough when given material or a real question; still no coding or long writing jobs. Effort rises from `low` to `medium` when the newest message is long (over 1,500 characters, or a file).
   - *Note*: the model's thinking counts toward the reply cap, so medium-effort replies get a cap of **4,000 tokens** (chat replies 2,000), or a thoughtful answer could be cut off mid-sentence.
@@ -222,3 +222,4 @@ From the answers (3XIA00, 2026-12-11):
 
 - **Iteration 1** (2026-12-11, Saddler 5.5): written from 3XIA00's relay of the professor's feedback. The backlog decision recorded; five questions asked. Code facts checked: the 4,000-character limit (`src/shared/protocol.ts`), the one-line message box (`src/client/App.tsx`), the 50-message window (`src/agent/conversation.ts`, `src/server/demo-agent.ts`), the immediate reply in `#turn`, the persona's length rules, and the 1,000-token reply cap.
 - **Iteration 2** (2026-12-11, Saddler 5.5): 3XIA00's answers recorded (LONG-INPUT B refined, WHEN-TO-ANSWER D, REPLY-DEPTH C, QUALITY-CHECK B); two spellings fixed with a note. QST-CONTEXT-WINDOW was answered with a question (how do Anthropic and OpenAI do it?): researched and re-asked as QST-CONTEXT-RESEARCHED. 3XIA00's flooding concern answered (a 15-second ceiling on the wait; one turn at a time that reads everything new). Proposed for confirmation: 100,000 characters per file; a 4,000-token cap on medium-effort replies.
+- **Iteration 3** (2026-12-11, Saddler 5.5): QST-CONTEXT-RESEARCHED answered B; status Accepted. The two proposed defaults (100,000 characters per file; 4,000-token cap on medium-effort replies) were not objected to and are used; easy to change. Build order: when to answer (with the lost-part-2 fix), the reading budget, reply depth, the multi-line box, file attachments, the running summary, the live check script.

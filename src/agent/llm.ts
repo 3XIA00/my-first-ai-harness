@@ -39,16 +39,27 @@ export interface LlmConfig {
   timeoutMs?: number;
 }
 
+/** How hard to think and how long the reply may be, per call (ADR-0013 QST-REPLY-DEPTH = C). */
+export interface ReplyOptions {
+  effort?: "low" | "medium" | "high";
+  maxTokens?: number;
+}
+
 /** Signature the harness depends on: conversation in, reply text out, may throw LlmError. */
-export type GenerateReply = (system: string, conversation: ConversationTurn[]) => Promise<string>;
+export type GenerateReply = (
+  system: string,
+  conversation: ConversationTurn[],
+  options?: ReplyOptions,
+) => Promise<string>;
 
 export function openRouterReplier(config: LlmConfig): GenerateReply {
-  return async (system, conversation) => {
+  return async (system, conversation, options = {}) => {
     const body = {
       model: config.model ?? DEFAULT_MODEL,
       messages: [{ role: "system", content: system }, ...conversation],
-      max_tokens: config.maxTokens ?? 1000,
-      reasoning_effort: config.effort ?? "low",
+      // The model's thinking counts toward max_tokens, so a higher effort needs a higher cap.
+      max_tokens: options.maxTokens ?? config.maxTokens ?? 2000,
+      reasoning_effort: options.effort ?? config.effort ?? "low",
     };
 
     let res: Response;

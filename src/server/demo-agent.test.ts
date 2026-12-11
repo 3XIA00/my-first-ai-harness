@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import type pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import type { GenerateReply } from "../agent/llm.ts";
+import type { GenerateReply, ReplyOptions } from "../agent/llm.ts";
 import type { ChatMessage, CreateRoomResponse, ServerEvent } from "../shared/protocol.ts";
 import { createRoomServer, type RoomServer } from "./app.ts";
 import { createPool, loadEnv, migrate } from "./db.ts";
@@ -308,6 +308,27 @@ describe("reading budget (ADR-0013 QST-CONTEXT-RESEARCHED = B)", () => {
     await waitFor(() => friend.agentReplies().length === 2);
     expect(shown[1]).toContain("NEW");
     expect(shown[1]).not.toContain("OLD"); // fell outside the budget
+  });
+});
+
+describe("reply depth (ADR-0013 QST-REPLY-DEPTH = C)", () => {
+  it("thinks harder, with room for a longer answer, when given material; answers chat quickly", async () => {
+    const asked: Array<ReplyOptions | undefined> = [];
+    const model: GenerateReply = async (_system, _conversation, options) => {
+      asked.push(options);
+      return "ok";
+    };
+    const { base } = await startServer({ generateReply: model });
+    await admin(base, { demoAgent: true });
+    const friend = await friendIn(base, await createRoom(base));
+
+    friend.say("hey, how's it going?");
+    await waitFor(() => friend.agentReplies().length === 1);
+    friend.say(`Here's my essay draft, what do you think? ${"It was a bright cold day in April. ".repeat(60)}`);
+    await waitFor(() => friend.agentReplies().length === 2);
+
+    expect(asked[0]).toEqual({ effort: "low", maxTokens: 2_000 });
+    expect(asked[1]).toEqual({ effort: "medium", maxTokens: 4_000 });
   });
 });
 

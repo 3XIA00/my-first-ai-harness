@@ -16,7 +16,7 @@
 //     is writing get a follow-up turn.
 import type { ChatMessage, Participant } from "../shared/protocol.ts";
 import { buildConversation, isNoReply, READING_BUDGET_TOKENS } from "../agent/conversation.ts";
-import { LlmError, type GenerateReply } from "../agent/llm.ts";
+import { LlmError, type GenerateReply, type ReplyOptions } from "../agent/llm.ts";
 import type { RoomService } from "./rooms.ts";
 import type { SettingsStore } from "./settings.ts";
 
@@ -171,7 +171,7 @@ export class DemoAgent {
     if (conversation.length === 0) return;
     let reply: string;
     try {
-      reply = await this.#o.generateReply(this.#o.systemPrompt, conversation);
+      reply = await this.#o.generateReply(this.#o.systemPrompt, conversation, replyDepth(history.filter(unread)));
     } catch (err) {
       const why = err instanceof LlmError ? `${err.kind}: ${err.message}` : (err as Error).message;
       this.#o.log(`demo agent: model call failed (${why}); not replying in ${roomId}`);
@@ -245,6 +245,19 @@ export class DemoAgent {
   }
 
   #logError = (err: unknown) => this.#o.log(`demo agent error: ${(err as Error).message}`);
+}
+
+/** Characters of new material above which the agent thinks harder (ADR-0013). */
+export const LONG_INPUT_CHARS = 1_500;
+
+/**
+ * ADR-0013 QST-REPLY-DEPTH = C: chat gets a quick answer (low effort, 2,000-token cap); long
+ * material gets a more thoughtful one (medium effort, 4,000-token cap, since thinking counts
+ * toward the cap and a thoughtful answer must not be cut off mid-sentence).
+ */
+export function replyDepth(newMessages: ChatMessage[]): ReplyOptions {
+  const length = newMessages.reduce((n, m) => n + m.body.length, 0);
+  return length > LONG_INPUT_CHARS ? { effort: "medium", maxTokens: 4_000 } : { effort: "low", maxTokens: 2_000 };
 }
 
 function startOfUtcDay(): Date {

@@ -168,6 +168,19 @@ export class RoomService {
     }));
   }
 
+  /** The room's running summary (ADR-0013), and the newest message id folded into it. */
+  async summary(roomId: string): Promise<{ text: string | null; through: string | null }> {
+    const { rows } = await this.#pool.query<{ summary: string | null; summary_through: string | null }>(
+      "SELECT summary, summary_through FROM rooms WHERE id = $1",
+      [roomId],
+    );
+    return { text: rows[0]?.summary ?? null, through: rows[0]?.summary_through ?? null };
+  }
+
+  async setSummary(roomId: string, text: string, through: string): Promise<void> {
+    await this.#pool.query("UPDATE rooms SET summary = $2, summary_through = $3 WHERE id = $1", [roomId, text, through]);
+  }
+
   // ---- agents (ADR-0005) ---------------------------------------------------------------
   // Phase 1 has one agent, identified by its configured name; it's in at most one room.
   // Its membership lives in the participants table (left_at IS NULL = present), so it

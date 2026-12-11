@@ -15,7 +15,8 @@
 //     or decline with "[no reply]". One turn at a time per room; messages that arrive while it
 //     is writing get a follow-up turn.
 import type { ChatMessage, Participant } from "../shared/protocol.ts";
-import { buildConversation, isNoReply, messageText, READING_BUDGET_TOKENS } from "../agent/conversation.ts";
+import { buildConversation, estimateTokens, isNoReply, messageText, READING_BUDGET_TOKENS } from "../agent/conversation.ts";
+import { foldRequest, SUMMARY_PROMPT, withSummary } from "../agent/summary.ts";
 import { LlmError, type GenerateReply, type ReplyOptions } from "../agent/llm.ts";
 import type { RoomService } from "./rooms.ts";
 import type { SettingsStore } from "./settings.ts";
@@ -27,7 +28,7 @@ export interface DemoAgentOptions {
   /** ADR-0009 QST-DEMO-CAPS = A */
   perRoomPerHour?: number;
   perDay?: number;
-  /** At most this many recent messages are fetched; of those, the budget decides. */
+  /** At most this many messages after the summary are fetched; of those, the budget decides. */
   historySize?: number;
   /** ADR-0013 QST-CONTEXT-RESEARCHED: how much the agent reads per reply. */
   budgetTokens?: number;
@@ -71,7 +72,7 @@ export class DemoAgent {
       ...options,
       perRoomPerHour: options.perRoomPerHour ?? 20,
       perDay: options.perDay ?? 300,
-      historySize: options.historySize ?? 200,
+      historySize: options.historySize ?? 500,
       budgetTokens: options.budgetTokens ?? READING_BUDGET_TOKENS,
       quietMs: options.quietMs ?? 4_000,
       maxWaitMs: options.maxWaitMs ?? 15_000,
@@ -151,7 +152,9 @@ export class DemoAgent {
     const me = await this.#presence(roomId);
     if (!me) return;
 
-    const history = await this.#rooms.history(roomId, this.#o.historySize);
+    // Everything after the room's running summary (ADR-0013): the summary stands in for the rest.
+    const summary = await this.#rooms.summary(roomId);
+    const history = await this.#rooms.history(roomId, this.#o.historySize, summary.through ?? undefined);
     const newest = history.at(-1);
     // Answer only humans' messages that no earlier reply has read. Not "is the newest
     // message a human's": a reply posted after part 2 arrived was written before it, so
@@ -167,11 +170,16 @@ export class DemoAgent {
     // after that reply, even if they were stored before it. Otherwise the conversation would
     // end with my own reply, which the model can't answer (and newer models reject).
     const asExperienced = [...history.filter((m) => !unread(m)), ...history.filter(unread)];
-    const conversation = buildConversation(asExperienced, me.id, this.#o.historySize, this.#o.budgetTokens);
+    const { reading, summaryText } = await this.#foldIfNeeded(roomId, asExperienced, unread, summary.text);
+    const conversation = buildConversation(reading, me.id, this.#o.historySize, this.#o.budgetTokens);
     if (conversation.length === 0) return;
     let reply: string;
     try {
-      reply = await this.#o.generateReply(this.#o.systemPrompt, conversation, replyDepth(history.filter(unread)));
+      reply = await this.#o.generateReply(
+        withSummary(this.#o.systemPrompt, summaryText),
+        conversation,
+        replyDepth(history.filter(unread)),
+      );
     } catch (err) {
       const why = err instanceof LlmError ? `${err.kind}: ${err.message}` : (err as Error).message;
       this.#o.log(`demo agent: model call failed (${why}); not replying in ${roomId}`);
@@ -186,11 +194,58 @@ export class DemoAgent {
     // agent may have joined, in the meantime.
     if (!this.#settings.get().demoAgent || !(await this.#presence(roomId))) return;
 
-    const firstInRoom = !history.some((m: ChatMessage) => m.participantId === me.id);
+    // Asked of the database, not `history`: my first reply may already be in the summary.
+    const firstInRoom = (await this.#rooms.countAgentMessages(this.name, new Date(0), roomId)) === 0;
     const text = firstInRoom
       ? `${reply}\n\n(Demo agent: I can reply up to ${this.#o.perRoomPerHour} times an hour in this room.)`
       : reply;
     await this.#rooms.postMessage(me, text);
+  }
+
+  /**
+   * ADR-0013 QST-CONTEXT-RESEARCHED = B. When what the agent would read outgrows the budget
+   * (or piles up past MAX_UNSUMMARIZED messages), fold the oldest messages into the room's
+   * running summary until about half the budget is left, so the extra model call happens
+   * only now and then, not on every turn. Never folds a message not yet answered, or anything
+   * after one. If the summary call fails, the budget alone decides (the oldest drop out).
+   */
+  async #foldIfNeeded(
+    roomId: string,
+    reading: ChatMessage[],
+    unread: (m: ChatMessage) => boolean,
+    summarySoFar: string | null,
+  ): Promise<{ reading: ChatMessage[]; summaryText: string | null }> {
+    const cost = (m: ChatMessage) => estimateTokens(m.displayName) + estimateTokens(messageText(m)) + 4;
+    let tokens = reading.reduce((n, m) => n + cost(m), 0);
+    let count = reading.length;
+    if (tokens <= this.#o.budgetTokens && count <= MAX_UNSUMMARIZED) return { reading, summaryText: summarySoFar };
+
+    const firstUnread = reading.filter(unread).reduce((min, m) => (BigInt(m.id) < min ? BigInt(m.id) : min), BigInt(Number.MAX_SAFE_INTEGER));
+    let n = 0;
+    while (
+      n < reading.length &&
+      !unread(reading[n]!) &&
+      BigInt(reading[n]!.id) < firstUnread &&
+      (tokens > this.#o.budgetTokens / 2 || count > MAX_UNSUMMARIZED / 2)
+    ) {
+      tokens -= cost(reading[n]!);
+      count--;
+      n++;
+    }
+    const fold = reading.slice(0, n);
+    if (fold.length === 0) return { reading, summaryText: summarySoFar };
+
+    let updated: string;
+    try {
+      updated = (await this.#o.generateReply(SUMMARY_PROMPT, foldRequest(summarySoFar, fold), { effort: "low", maxTokens: 2_000 })).trim();
+      if (!updated || isNoReply(updated)) throw new Error("empty summary");
+    } catch (err) {
+      this.#o.log(`demo agent: couldn't update the summary in ${roomId} (${(err as Error).message}); reading by budget only`);
+      return { reading, summaryText: summarySoFar };
+    }
+    await this.#rooms.setSummary(roomId, updated, fold.at(-1)!.id);
+    this.#o.log(`demo agent: folded ${fold.length} messages into the summary of ${roomId}`);
+    return { reading: reading.slice(n), summaryText: updated };
   }
 
   /**
@@ -246,6 +301,9 @@ export class DemoAgent {
 
   #logError = (err: unknown) => this.#o.log(`demo agent error: ${(err as Error).message}`);
 }
+
+/** Messages not yet in the summary above which the agent folds, even if they fit the budget. */
+const MAX_UNSUMMARIZED = 400;
 
 /** Characters of new material (typed text plus attached files) above which the agent thinks harder (ADR-0013). */
 export const LONG_INPUT_CHARS = 1_500;

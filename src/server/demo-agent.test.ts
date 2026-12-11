@@ -7,6 +7,7 @@ import type pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import type { GenerateReply, ReplyOptions } from "../agent/llm.ts";
+import { SUMMARY_PROMPT } from "../agent/summary.ts";
 import type { ChatMessage, CreateRoomResponse, ServerEvent } from "../shared/protocol.ts";
 import { createRoomServer, type RoomServer } from "./app.ts";
 import { createPool, loadEnv, migrate } from "./db.ts";
@@ -291,25 +292,67 @@ describe("when to answer (ADR-0013 QST-WHEN-TO-ANSWER = D)", () => {
   });
 });
 
-describe("reading budget (ADR-0013 QST-CONTEXT-RESEARCHED = B)", () => {
-  it("reads only the newest messages that fit the budget, and always the one being answered", async () => {
-    // Long pasted messages: the agent must read by size, not by message count.
-    const shown: string[] = [];
-    const model: GenerateReply = async (_system, conversation) => {
-      shown.push(conversation.map((t) => t.content).join("\n"));
+describe("reading budget and running summary (ADR-0013 QST-CONTEXT-RESEARCHED = B)", () => {
+  /** A stand-in model that tells the summarizer's calls (SUMMARY_PROMPT) from reply calls. */
+  function modelWithSummarizer(summarize: (input: string) => Promise<string>) {
+    const replies: Array<{ system: string; shown: string }> = [];
+    const summaries: string[] = [];
+    const generateReply: GenerateReply = async (system, conversation) => {
+      const shown = conversation.map((t) => t.content).join("\n");
+      if (system === SUMMARY_PROMPT) {
+        summaries.push(shown);
+        return summarize(shown);
+      }
+      replies.push({ system, shown });
       return "ok";
     };
-    const { base } = await startServer({ generateReply: model, budgetTokens: 1_500 });
+    return { replies, summaries, generateReply };
+  }
+  const page = (label: string) => `${label} ${"text ".repeat(700)}`; // about 900 tokens, under 4,000 characters
+
+  it("folds what outgrows the budget into a summary it reads first, and doesn't redo it every turn", async () => {
+    const model = modelWithSummarizer(async (input) =>
+      input.includes("OLD") ? "SUMMARY: Mina shared the OLD page." : "SUMMARY: nothing new",
+    );
+    const { app, base } = await startServer({ generateReply: model.generateReply, budgetTokens: 1_500 });
+    await admin(base, { demoAgent: true });
+    const roomId = await createRoom(base);
+    const friend = await friendIn(base, roomId);
+
+    friend.say(page("OLD"));
+    await waitFor(() => friend.agentReplies().length === 1);
+    expect(model.summaries).toHaveLength(0); // still fits: nothing to fold
+
+    friend.say(page("NEW")); // OLD + NEW no longer fit 1,500 tokens
+    await waitFor(() => friend.agentReplies().length === 2);
+    expect(model.summaries).toHaveLength(1);
+    expect(model.summaries[0]).toContain("OLD");
+    expect(model.replies[1]!.shown).toContain("NEW");
+    expect(model.replies[1]!.shown).not.toContain("OLD"); // read as the summary instead:
+    expect(model.replies[1]!.system).toContain("SUMMARY: Mina shared the OLD page.");
+    expect((await app.rooms.summary(roomId)).text).toBe("SUMMARY: Mina shared the OLD page.");
+
+    friend.say("and what was in the first one?"); // short: fits, no new folding
+    await waitFor(() => friend.agentReplies().length === 3);
+    expect(model.summaries).toHaveLength(1);
+    expect(model.replies[2]!.system).toContain("SUMMARY: Mina shared the OLD page.");
+  });
+
+  it("still answers, reading by budget alone, when the summary call fails", async () => {
+    const model = modelWithSummarizer(async () => {
+      throw new Error("provider down");
+    });
+    const { base } = await startServer({ generateReply: model.generateReply, budgetTokens: 1_500 });
     await admin(base, { demoAgent: true });
     const friend = await friendIn(base, await createRoom(base));
-    const page = (label: string) => `${label} ${"text ".repeat(700)}`; // about 900 tokens, under 4,000 characters
 
     friend.say(page("OLD"));
     await waitFor(() => friend.agentReplies().length === 1);
     friend.say(page("NEW"));
     await waitFor(() => friend.agentReplies().length === 2);
-    expect(shown[1]).toContain("NEW");
-    expect(shown[1]).not.toContain("OLD"); // fell outside the budget
+    expect(model.replies[1]!.shown).toContain("NEW");
+    expect(model.replies[1]!.shown).not.toContain("OLD"); // outside the budget, and no summary
+    expect(model.replies[1]!.system).toBe("test");
   });
 });
 

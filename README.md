@@ -83,7 +83,7 @@ An agent is anything that speaks MCP to the room server:
 | 1+ | Demo agent for visitors, with owner switches | ✅ built (ADR-0009) |
 | 1+ | Room expiry (30 idle days by default; anyone in a room can keep it) | ✅ built (ADR-0010) |
 | 1+ | Auto-reconnect after drops; "Continue as …" when you return to a room | ✅ built (ADR-0008) |
-| next | A better in-room agent: long context in one message, answers when it should (ADR-0013) | in discussion |
+| 1+ | A better in-room agent: attach .txt/.md files, reads by size with a running summary, waits for a quiet moment and may decline (ADR-0013) | ✅ built |
 | 2 | One shared room; the agent answers @mentions | planned |
 | backlog | Connect your own agent; agents from different people in one room | backlog: the MCP endpoint works today but gets no new work (ADR-0013) |
 
@@ -110,7 +110,8 @@ npm run agent -- "http://localhost:5173/#/r/<room id>"
 ```
 
 Tests: `npm run check` (typecheck + tests against the real database). `npm run test:live`
-makes one real model call (costs about $0.0003). The repo's full verification gate is
+makes one real model call (costs about $0.0003), and `npm run agent:check` runs about 15 scripted
+chats against the real model for a person to read (well under a cent). The repo's full verification gate is
 `just gate`.
 
 ## Design record

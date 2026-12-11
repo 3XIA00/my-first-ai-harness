@@ -224,6 +224,9 @@ textarea {
 
 /* Attached files (ADR-0013): a chip before sending, a collapsed file in the chat. */
 button.attach {
+  /* Centered on the message box however tall it grows (3XIA00, 2026-12-11); the row itself
+     aligns to the bottom, which keeps Send by the last line. */
+  align-self: center;
   display: inline-flex;
   align-items: center;
   background: none;

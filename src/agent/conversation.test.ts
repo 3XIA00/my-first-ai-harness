@@ -2,7 +2,7 @@
 // replies as the friend's words, or "answer" itself.
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../shared/protocol.ts";
-import { buildConversation, estimateTokens, isNoReply, withinBudget } from "./conversation.ts";
+import { buildConversation, estimateTokens, isNoReply, messageText, withinBudget } from "./conversation.ts";
 
 const ME = "agent-1";
 let nextId = 1;
@@ -88,5 +88,15 @@ describe("reading budget (ADR-0013 QST-CONTEXT-RESEARCHED = B)", () => {
     const room = [msg("friend", "Mina", page), msg(ME, "Testie", page), msg("friend", "Mina", "and now?")];
     const turns = buildConversation(room, ME, 50, 3_000);
     expect(turns).toEqual([{ role: "user", content: "Mina: and now?" }]);
+  });
+});
+
+describe("attached files as the model reads them (ADR-0013 QST-LONG-INPUT = B)", () => {
+  it("puts the file's text after the message, clearly marked, and counts it in the budget", () => {
+    const m = { ...msg("friend", "Mina", "thoughts?"), attachment: { name: "draft.md", text: "My essay.\nSecond line." } };
+    expect(messageText(m)).toBe("thoughts?\n\n[Attached file: draft.md]\nMy essay.\nSecond line.\n[End of file: draft.md]");
+    const big = { ...msg("friend", "Mina", ""), attachment: { name: "book.txt", text: "word ".repeat(8_000) } };
+    // A short typed line with a big file must not slip under the budget.
+    expect(withinBudget([big, msg("friend", "Mina", "and?")], 5_000).map((x) => x.body)).toEqual(["and?"]);
   });
 });

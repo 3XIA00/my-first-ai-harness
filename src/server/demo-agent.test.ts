@@ -109,6 +109,8 @@ async function friendIn(base: string, roomId: string) {
   await waitFor(() => joined);
   return {
     say: (body: string) => socket.send(JSON.stringify({ type: "send", body })),
+    sendFile: (body: string, name: string, text: string) =>
+      socket.send(JSON.stringify({ type: "send", body, attachment: { name, text } })),
     agentReplies: () => messages.filter((m) => m.kind === "agent").map((m) => m.body),
     /** True once the server has stored and broadcast this message of mine. */
     stored: (body: string) => messages.some((m) => m.kind === "human" && m.body === body),
@@ -329,6 +331,26 @@ describe("reply depth (ADR-0013 QST-REPLY-DEPTH = C)", () => {
 
     expect(asked[0]).toEqual({ effort: "low", maxTokens: 2_000 });
     expect(asked[1]).toEqual({ effort: "medium", maxTokens: 4_000 });
+  });
+
+  it("reads an attached file and treats it as material, even when the typed message is short", async () => {
+    // The professor's case: a long context sent as one file, with a short question.
+    const calls: Array<{ shown: string; options?: ReplyOptions }> = [];
+    const model: GenerateReply = async (_system, conversation, options) => {
+      calls.push({ shown: conversation.map((t) => t.content).join("\n"), options });
+      return "ok";
+    };
+    const { base } = await startServer({ generateReply: model });
+    await admin(base, { demoAgent: true });
+    const friend = await friendIn(base, await createRoom(base));
+
+    const context = `Course: CIS 7000.\n${"Week notes: agents, harnesses, MCP. ".repeat(200)}\nKEY FACT: the demo is on Friday.`;
+    friend.sendFile("what's the key fact?", "context.md", context);
+    await waitFor(() => friend.agentReplies().length === 1);
+
+    expect(calls[0]!.shown).toContain("[Attached file: context.md]");
+    expect(calls[0]!.shown).toContain("KEY FACT: the demo is on Friday.");
+    expect(calls[0]!.options).toEqual({ effort: "medium", maxTokens: 4_000 });
   });
 });
 

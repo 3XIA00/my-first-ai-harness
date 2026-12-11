@@ -37,6 +37,10 @@ ALTER TABLE participants ADD COLUMN IF NOT EXISTS left_at timestamptz;
 -- ADR-0010: a room whose people chose "never expires" is skipped by the expiry cleanup.
 ALTER TABLE rooms ADD COLUMN IF NOT EXISTS keep_forever boolean NOT NULL DEFAULT false;
 
+-- ADR-0013: a .txt or .md file sent with a message (both NULL when there's none).
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_name text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_text text;
+
 -- ADR-0009: owner switches (demo agent on/off, leave when a real agent joins). Stored here so
 -- a flip is instant and survives restarts.
 CREATE TABLE IF NOT EXISTS settings (

@@ -4,9 +4,12 @@
 //   #/r/<id>    → pick a name, then chat in that room
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
+  ATTACHMENT_EXTENSIONS,
+  type Attachment,
   type ChatMessage,
   type ClientEvent,
   type CreateRoomResponse,
+  MAX_ATTACHMENT_LENGTH,
   MAX_MESSAGE_LENGTH,
   type Participant,
   type RoomExpiry,
@@ -312,14 +315,47 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // A .txt or .md file to send with the next message (ADR-0013 QST-LONG-INPUT = B).
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [fileError, setFileError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
   const tooLong = draft.trim().length > MAX_MESSAGE_LENGTH;
-  const canSend = connected && Boolean(draft.trim()) && !tooLong;
+  const canSend = connected && (Boolean(draft.trim()) || attachment !== null) && !tooLong;
 
   function send() {
     const body = draft.trim();
     if (!canSend || !socketRef.current) return;
-    socketRef.current.send(JSON.stringify({ type: "send", body } satisfies ClientEvent));
+    const event: ClientEvent = attachment ? { type: "send", body, attachment } : { type: "send", body };
+    socketRef.current.send(JSON.stringify(event));
     setDraft("");
+    setAttachment(null);
+  }
+
+  function attach(a: Attachment) {
+    if (!a.text.trim()) return setFileError(`${a.name} is empty.`);
+    if (a.text.length > MAX_ATTACHMENT_LENGTH) {
+      return setFileError(
+        `${a.name} has ${a.text.length.toLocaleString()} characters; files can have at most ${MAX_ATTACHMENT_LENGTH.toLocaleString()}.`,
+      );
+    }
+    setFileError("");
+    setAttachment(a);
+  }
+
+  async function onFileChosen(file: File | undefined) {
+    if (fileRef.current) fileRef.current.value = ""; // choosing the same file again still fires
+    if (!file) return;
+    if (!ATTACHMENT_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext))) {
+      return setFileError("Only .txt and .md files can be attached.");
+    }
+    attach({ name: file.name, text: await file.text() });
+  }
+
+  // Too long to type in one message: one click turns the text into an attached file instead.
+  function draftToFile() {
+    attach({ name: "pasted-text.txt", text: draft.trim() });
+    if (draft.trim().length <= MAX_ATTACHMENT_LENGTH) setDraft("");
   }
 
   function submit(e: FormEvent) {
@@ -380,7 +416,15 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
               {m.displayName}
               {m.kind === "agent" && " 🤖"}
             </span>
-            <span className="body">{m.body}</span>
+            {m.body && <span className="body">{m.body}</span>}
+            {m.attachment && (
+              <details className="attachment">
+                <summary>
+                  📄 {m.attachment.name} · {m.attachment.text.length.toLocaleString()} characters
+                </summary>
+                <pre>{m.attachment.text}</pre>
+              </details>
+            )}
           </li>
         ))}
         {/* Scroll anchor. An <li>, not a <div>: an <ol> may only contain <li> elements. */}
@@ -389,11 +433,39 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
       {status && <p className="status">{slow ? WAKING_HINT : status}</p>}
       {tooLong && (
         <p className="status error">
-          {draft.trim().length.toLocaleString()} / {MAX_MESSAGE_LENGTH.toLocaleString()} characters. Shorten it, or
-          split it into parts.
+          {draft.trim().length.toLocaleString()} / {MAX_MESSAGE_LENGTH.toLocaleString()} characters.{" "}
+          <button type="button" className="link" onClick={draftToFile}>
+            Send it as a file instead
+          </button>
+        </p>
+      )}
+      {fileError && <p className="status error">{fileError}</p>}
+      {attachment && (
+        <p className="status attached">
+          📄 {attachment.name} · {attachment.text.length.toLocaleString()} characters{" "}
+          <button type="button" className="link" onClick={() => setAttachment(null)} aria-label="Remove the attached file">
+            ✕
+          </button>
         </p>
       )}
       <form onSubmit={submit} className="row composer">
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".txt,.md,text/plain,text/markdown"
+          hidden
+          onChange={(e) => void onFileChosen(e.target.files?.[0])}
+        />
+        <button
+          type="button"
+          className="attach"
+          onClick={() => fileRef.current?.click()}
+          disabled={!connected}
+          title="Attach a .txt or .md file"
+          aria-label="Attach a .txt or .md file"
+        >
+          📎
+        </button>
         {/* Tell browsers this is chat text: with no hint, Chrome guessed it was a card field
             and offered saved credit cards (3XIA00, 2026-12-03). A multi-line box, so pasted
             text keeps its line breaks (ADR-0013). */}
@@ -405,7 +477,7 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={connected ? "Write a message" : me ? "Reconnecting…" : "Joining…"}
+          placeholder={connected ? (attachment ? "Add a message (optional)" : "Write a message") : me ? "Reconnecting…" : "Joining…"}
           disabled={!connected}
         />
         <button type="submit" disabled={!canSend}>

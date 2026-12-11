@@ -221,3 +221,33 @@ textarea {
   overflow-y: auto;
   line-height: 1.4;
 }
+
+/* Attached files (ADR-0013): a chip before sending, a collapsed file in the chat. */
+button.attach {
+  background: none;
+  color: var(--text);
+  padding: 8px 6px;
+  font-size: 18px;
+}
+
+.attached {
+  padding-bottom: 0;
+}
+
+.attachment summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.attachment pre {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

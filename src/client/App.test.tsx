@@ -151,6 +151,52 @@ describe("the message box (ADR-0013)", () => {
     expect(screen.getByText(/4,001 \/ 4,000 characters/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  const attachments = async (roomId: string) =>
+    (
+      await pool.query("SELECT body, attachment_name, attachment_text FROM messages WHERE room_id = $1 ORDER BY id", [
+        roomId,
+      ])
+    ).rows;
+
+  it("attaches a .md file with the 📎 button and shows it in the chat, collapsed", async () => {
+    const { roomId, box } = await joined();
+    const text = `# Brief\n${"Long context for the agent. ".repeat(300)}`; // ~8,400 characters
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [new File([text], "brief.md", { type: "text/markdown" })] } });
+      await new Promise((r) => setTimeout(r, 50)); // file.text() is async
+    });
+    expect(screen.getByText(/brief\.md · 8,/)).toBeTruthy(); // the chip, before sending
+
+    fireEvent.change(box, { target: { value: "can you read this?" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    await waitFor(async () => expect(await attachments(roomId)).toHaveLength(1), { timeout: 10_000 });
+    expect(await attachments(roomId)).toEqual([{ body: "can you read this?", attachment_name: "brief.md", attachment_text: text }]);
+    const shown = await screen.findByText(/📄 brief\.md/, { selector: "summary" }, { timeout: 10_000 });
+    expect(shown.closest("details")?.open).toBe(false); // collapsed until clicked
+  });
+
+  it("refuses a file that isn't .txt or .md, before sending anything", async () => {
+    await joined();
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [new File(["%PDF"], "slides.pdf")] } });
+    });
+    expect(screen.getByText("Only .txt and .md files can be attached.")).toBeTruthy();
+  });
+
+  it("turns typed text over 4,000 characters into an attached file with one click", async () => {
+    // The professor's case: pasting a long context that doesn't fit one message.
+    const { roomId, box } = await joined();
+    const pasted = "Context for Testie. ".repeat(300); // 6,000 characters
+    fireEvent.change(box, { target: { value: pasted } });
+    fireEvent.click(screen.getByRole("button", { name: "Send it as a file instead" }));
+    expect((box as HTMLTextAreaElement).value).toBe("");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
+    await waitFor(async () => expect(await attachments(roomId)).toHaveLength(1), { timeout: 10_000 });
+    expect((await attachments(roomId))[0]).toEqual({ body: "", attachment_name: "pasted-text.txt", attachment_text: pasted.trim() });
+  });
 });
 
 describe("coming back to a room (ADR-0008)", () => {

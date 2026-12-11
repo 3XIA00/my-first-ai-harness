@@ -22,6 +22,16 @@ export interface ConversationTurn {
   content: string;
 }
 
+/**
+ * A message as the model reads it: its text, then the attached file's text if any, marked
+ * so the model knows where the file begins and ends (ADR-0013 QST-LONG-INPUT = B).
+ */
+export function messageText(m: ChatMessage): string {
+  if (!m.attachment) return m.body;
+  const file = `[Attached file: ${m.attachment.name}]\n${m.attachment.text}\n[End of file: ${m.attachment.name}]`;
+  return m.body ? `${m.body}\n\n${file}` : file;
+}
+
 /** How much the in-room agent reads per reply (ADR-0013 QST-CONTEXT-RESEARCHED = B). */
 export const READING_BUDGET_TOKENS = 60_000;
 
@@ -49,7 +59,7 @@ export function withinBudget(messages: ChatMessage[], budgetTokens: number): Cha
   let start = messages.length;
   while (start > 0) {
     const m = messages[start - 1]!;
-    const cost = estimateTokens(m.displayName) + estimateTokens(m.body) + 4;
+    const cost = estimateTokens(m.displayName) + estimateTokens(messageText(m)) + 4;
     if (start < messages.length && used + cost > budgetTokens) break;
     used += cost;
     start--;
@@ -73,7 +83,7 @@ export function buildConversation(
   const turns: ConversationTurn[] = [];
   for (const m of withinBudget(messages.slice(-windowSize), budgetTokens)) {
     const role = m.participantId === myParticipantId ? "assistant" : "user";
-    const content = role === "assistant" ? m.body : `${m.displayName}: ${m.body}`;
+    const content = role === "assistant" ? messageText(m) : `${m.displayName}: ${messageText(m)}`;
     const last = turns.at(-1);
     if (last?.role === role) last.content += `\n${content}`;
     else turns.push({ role, content });

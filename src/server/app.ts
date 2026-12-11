@@ -351,7 +351,7 @@ function handleSocket(
       }
       case "send": {
         if (!participant) throw new RoomError("Join a room before sending messages.");
-        await rooms.postMessage(participant, event.body);
+        await rooms.postMessage(participant, event.body, event.attachment);
         return;
       }
       case "setKeep": {
@@ -381,7 +381,11 @@ function parseClientEvent(text: string): ClientEvent {
     return { type: "join", roomId: e.roomId, displayName: e.displayName, participantId };
   }
   if (e?.type === "send" && typeof e.body === "string") {
-    return { type: "send", body: e.body };
+    const a = e.attachment as { name?: unknown; text?: unknown } | undefined;
+    if (a === undefined) return { type: "send", body: e.body };
+    if (typeof a?.name === "string" && typeof a?.text === "string") {
+      return { type: "send", body: e.body, attachment: { name: a.name, text: a.text } };
+    }
   }
   if (e?.type === "setKeep" && typeof e.keep === "boolean") {
     return { type: "setKeep", keep: e.keep };

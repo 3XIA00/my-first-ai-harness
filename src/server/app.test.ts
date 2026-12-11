@@ -174,6 +174,46 @@ describe("room server", () => {
   });
 });
 
+describe("attached files (ADR-0013 QST-LONG-INPUT = B)", () => {
+  it("delivers a .md file with the message, beyond the 4,000-character typing limit, and keeps it for later joiners", async () => {
+    const roomId = await createRoom();
+    const alice = await join(roomId, "Alice");
+    const brief = `# Project brief\n\n${"We are building a chat room. ".repeat(500)}`; // ~14,000 characters
+    alice.client.send({ type: "send", body: "here's the brief", attachment: { name: "brief.md", text: brief } });
+
+    const sent = (await alice.client.next("message")).message;
+    expect(sent.body).toBe("here's the brief");
+    expect(sent.attachment).toEqual({ name: "brief.md", text: brief });
+
+    const bob = await join(roomId, "Bob");
+    expect(bob.joined.history.at(-1)?.attachment).toEqual({ name: "brief.md", text: brief });
+
+    // A file alone, with no typed text, is a message too.
+    alice.client.send({ type: "send", body: "", attachment: { name: "notes.txt", text: "just the file" } });
+    expect((await alice.client.next("message")).message.attachment?.name).toBe("notes.txt");
+    for (const c of [alice, bob]) c.client.close();
+  });
+
+  it("refuses what isn't a small plain-text file, whatever the page allowed", async () => {
+    // The page checks too, but anyone can send the server anything.
+    const roomId = await createRoom();
+    const alice = await join(roomId, "Alice");
+    const tries: Array<[{ name: string; text: string }, string]> = [
+      [{ name: "report.pdf", text: "%PDF-1.7" }, "Only .txt and .md files can be attached."],
+      [{ name: "huge.txt", text: "x".repeat(100_001) }, "Files can be at most 100,000 characters."],
+      [{ name: "photo.txt", text: "\u0000\u0001binary" }, "That file doesn't look like plain text."],
+      [{ name: "empty.md", text: "  \n" }, "That file is empty."],
+    ];
+    for (const [attachment, error] of tries) {
+      alice.client.send({ type: "send", body: "look", attachment });
+      expect((await alice.client.next("error")).error).toBe(error);
+    }
+    const count = await pool.query("SELECT count(*)::int AS n FROM messages WHERE room_id = $1", [roomId]);
+    expect(count.rows[0].n).toBe(0);
+    alice.client.close();
+  });
+});
+
 describe("resuming an identity (ADR-0008)", () => {
   it("continues as the same participant when a page rejoins with its id, without adding a row", async () => {
     const roomId = await createRoom();

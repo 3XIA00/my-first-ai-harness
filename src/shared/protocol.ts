@@ -21,11 +21,23 @@ export interface ChatMessage {
   displayName: string;
   kind: ParticipantKind;
   body: string;
+  /** A .txt or .md file sent with the message (ADR-0013); absent on most messages. */
+  attachment?: Attachment;
   /** ISO-8601 timestamp, set by the server. */
   createdAt: string;
 }
 
+/** What a person may type in one message (ADR-0013: kept at 4,000; longer text goes in a file). */
 export const MAX_MESSAGE_LENGTH = 4000;
+
+/** A text file attached to a message (ADR-0013 QST-LONG-INPUT = B), not counted in the 4,000. */
+export interface Attachment {
+  name: string;
+  text: string;
+}
+export const MAX_ATTACHMENT_LENGTH = 100_000;
+export const MAX_ATTACHMENT_NAME_LENGTH = 120;
+export const ATTACHMENT_EXTENSIONS = [".txt", ".md"];
 export const MAX_DISPLAY_NAME_LENGTH = 40;
 
 // ---- browser → server -------------------------------------------------------------------
@@ -37,7 +49,7 @@ export type ClientEvent =
    * participant named `displayName`.
    */
   | { type: "join"; roomId: string; displayName: string; participantId?: string }
-  | { type: "send"; body: string }
+  | { type: "send"; body: string; attachment?: Attachment }
   /** Mark this room "never expires", or undo it (ADR-0010). */
   | { type: "setKeep"; keep: boolean };
 

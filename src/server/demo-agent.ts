@@ -15,7 +15,7 @@
 //     or decline with "[no reply]". One turn at a time per room; messages that arrive while it
 //     is writing get a follow-up turn.
 import type { ChatMessage, Participant } from "../shared/protocol.ts";
-import { buildConversation, isNoReply, READING_BUDGET_TOKENS } from "../agent/conversation.ts";
+import { buildConversation, isNoReply, messageText, READING_BUDGET_TOKENS } from "../agent/conversation.ts";
 import { LlmError, type GenerateReply, type ReplyOptions } from "../agent/llm.ts";
 import type { RoomService } from "./rooms.ts";
 import type { SettingsStore } from "./settings.ts";
@@ -247,7 +247,7 @@ export class DemoAgent {
   #logError = (err: unknown) => this.#o.log(`demo agent error: ${(err as Error).message}`);
 }
 
-/** Characters of new material above which the agent thinks harder (ADR-0013). */
+/** Characters of new material (typed text plus attached files) above which the agent thinks harder (ADR-0013). */
 export const LONG_INPUT_CHARS = 1_500;
 
 /**
@@ -256,7 +256,7 @@ export const LONG_INPUT_CHARS = 1_500;
  * toward the cap and a thoughtful answer must not be cut off mid-sentence).
  */
 export function replyDepth(newMessages: ChatMessage[]): ReplyOptions {
-  const length = newMessages.reduce((n, m) => n + m.body.length, 0);
+  const length = newMessages.reduce((n, m) => n + messageText(m).length, 0);
   return length > LONG_INPUT_CHARS ? { effort: "medium", maxTokens: 4_000 } : { effort: "low", maxTokens: 2_000 };
 }
 

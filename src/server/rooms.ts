@@ -8,8 +8,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type pg from "pg";
 import {
+  ATTACHMENT_EXTENSIONS,
+  MAX_ATTACHMENT_LENGTH,
+  MAX_ATTACHMENT_NAME_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_MESSAGE_LENGTH,
+  type Attachment,
   type ChatMessage,
   type Participant,
   type ParticipantKind,
@@ -17,6 +21,24 @@ import {
 
 /** A user-facing problem (bad input, unknown room) — safe to show to the client. */
 export class RoomError extends Error {}
+
+/**
+ * An attached file must be a .txt or .md file of plain text within the size limit (ADR-0013).
+ * Checked here, not only on the page: anyone can send the server whatever they like.
+ */
+function checkAttachment(a: Attachment): void {
+  const name = a.name.trim();
+  if (!name || name.length > MAX_ATTACHMENT_NAME_LENGTH) throw new RoomError("That file name won't work.");
+  if (!ATTACHMENT_EXTENSIONS.some((ext) => name.toLowerCase().endsWith(ext))) {
+    throw new RoomError("Only .txt and .md files can be attached.");
+  }
+  if (!a.text.trim()) throw new RoomError("That file is empty.");
+  if (a.text.length > MAX_ATTACHMENT_LENGTH) {
+    throw new RoomError(`Files can be at most ${MAX_ATTACHMENT_LENGTH.toLocaleString("en-US")} characters.`);
+  }
+  // Postgres text can't hold NUL bytes; they only appear in binary files renamed to .txt.
+  if (a.text.includes("\u0000")) throw new RoomError("That file doesn't look like plain text.");
+}
 
 /** Shown for a link whose room never existed or was deleted by expiry (ADR-0010). */
 export const ROOM_GONE = "This room has expired or doesn't exist.";
@@ -79,16 +101,18 @@ export class RoomService {
   }
 
   /** Store a message and notify every subscriber of its room. */
-  async postMessage(participant: Participant, body: string): Promise<ChatMessage> {
+  async postMessage(participant: Participant, body: string, attachment?: Attachment): Promise<ChatMessage> {
     const text = body.trim();
-    if (!text) throw new RoomError("Messages can't be empty.");
+    if (!text && !attachment) throw new RoomError("Messages can't be empty.");
     if (text.length > MAX_MESSAGE_LENGTH) {
       throw new RoomError(`Messages can be at most ${MAX_MESSAGE_LENGTH} characters.`);
     }
+    if (attachment) checkAttachment(attachment);
     const { rows } = await this.#pool.query<{ id: string; created_at: Date }>(
-      `INSERT INTO messages (room_id, participant_id, body) VALUES ($1, $2, $3)
+      `INSERT INTO messages (room_id, participant_id, body, attachment_name, attachment_text)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING id, created_at`,
-      [participant.roomId, participant.id, text],
+      [participant.roomId, participant.id, text, attachment?.name ?? null, attachment?.text ?? null],
     );
     const row = rows[0]!;
     const message: ChatMessage = {
@@ -98,6 +122,7 @@ export class RoomService {
       displayName: participant.displayName,
       kind: participant.kind,
       body: text,
+      ...(attachment && { attachment: { name: attachment.name, text: attachment.text } }),
       createdAt: row.created_at.toISOString(),
     };
     this.#events.emit(`message:${participant.roomId}`, message);
@@ -117,10 +142,13 @@ export class RoomService {
       display_name: string;
       kind: ParticipantKind;
       body: string;
+      attachment_name: string | null;
+      attachment_text: string | null;
       created_at: Date;
     }>(
       `SELECT * FROM (
-         SELECT m.id, m.participant_id, p.display_name, p.kind, m.body, m.created_at
+         SELECT m.id, m.participant_id, p.display_name, p.kind, m.body,
+                m.attachment_name, m.attachment_text, m.created_at
          FROM messages m JOIN participants p ON p.id = m.participant_id
          WHERE m.room_id = $1 AND ($3::bigint IS NULL OR m.id > $3::bigint)
          ORDER BY m.id DESC
@@ -135,6 +163,7 @@ export class RoomService {
       displayName: r.display_name,
       kind: r.kind,
       body: r.body,
+      ...(r.attachment_name !== null && { attachment: { name: r.attachment_name, text: r.attachment_text ?? "" } }),
       createdAt: r.created_at.toISOString(),
     }));
   }

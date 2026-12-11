@@ -13,7 +13,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ChatMessage } from "../shared/protocol.ts";
-import { buildConversation } from "./conversation.ts";
+import { buildConversation, isNoReply } from "./conversation.ts";
 import { LlmError, type GenerateReply } from "./llm.ts";
 
 export interface HarnessOptions {
@@ -218,7 +218,11 @@ export class AgentHarness {
       return;
     }
 
-    // 4. Post it.
+    // 4. Post it, unless the model judged that nothing should be said (ADR-0013).
+    if (isNoReply(reply)) {
+      this.#opts.log("chose not to reply");
+      return;
+    }
     await this.#call(client, "send_message", { room_id: roomId, text: reply });
     this.#opts.log(`replied (${reply.length} chars)`);
   }

@@ -6,6 +6,17 @@
 // QST-HISTORY-WINDOW: "make sure the code is flexible").
 import type { ChatMessage } from "../shared/protocol.ts";
 
+/**
+ * What the model answers when it judges that nothing should be posted (ADR-0013
+ * QST-WHEN-TO-ANSWER = D): e.g. "part 1 of 2", or a chat that has clearly ended. The persona
+ * tells it when; the caller then posts nothing.
+ */
+export const NO_REPLY = "[no reply]";
+
+export function isNoReply(reply: string): boolean {
+  return reply.trim().replace(/^`+|`+$/g, "").replace(/\.$/, "").trim().toLowerCase() === NO_REPLY;
+}
+
 export interface ConversationTurn {
   role: "user" | "assistant";
   content: string;

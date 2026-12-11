@@ -2,7 +2,7 @@
 // replies as the friend's words, or "answer" itself.
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../shared/protocol.ts";
-import { buildConversation } from "./conversation.ts";
+import { buildConversation, isNoReply } from "./conversation.ts";
 
 const ME = "agent-1";
 let nextId = 1;
@@ -49,5 +49,16 @@ describe("buildConversation", () => {
       2,
     );
     expect(turns).toEqual([{ role: "user", content: "Mina: new question" }]);
+  });
+});
+
+describe("isNoReply (ADR-0013 QST-WHEN-TO-ANSWER)", () => {
+  it("recognizes the decline in the shapes a model writes it, and nothing else", () => {
+    // A missed decline posts a literal "[no reply]" into the chat; a false match silences a
+    // real answer. Both would be visible to the friend.
+    for (const r of ["[no reply]", " [No reply]\n", "`[no reply]`", "[no reply]."]) expect(isNoReply(r)).toBe(true);
+    for (const r of ["no reply", "[no reply] but here is a thought", "Sure! [no reply] isn't needed"]) {
+      expect(isNoReply(r)).toBe(false);
+    }
   });
 });

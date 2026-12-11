@@ -43,11 +43,22 @@ const echo: GenerateReply = async (_system, conversation) =>
   `echo: ${conversation.at(-1)!.content.split("\n").at(-1)}`;
 
 /** A server with a demo agent; each test gets its own switches (scope) and demo name. */
-async function startServer(opts: { scope?: string; perRoomPerHour?: number } = {}) {
+async function startServer(
+  opts: { scope?: string; perRoomPerHour?: number; generateReply?: GenerateReply; quietMs?: number; maxWaitMs?: number } = {},
+) {
   const scope = opts.scope ?? `test-${randomUUID()}`;
   const demoName = `Demo-${scope.slice(-8)}`;
   const app = createRoomServer(pool, {
-    demo: { name: demoName, systemPrompt: "test", generateReply: echo, perRoomPerHour: opts.perRoomPerHour, log: () => {} },
+    demo: {
+      name: demoName,
+      systemPrompt: "test",
+      generateReply: opts.generateReply ?? echo,
+      perRoomPerHour: opts.perRoomPerHour,
+      // Short waits keep tests fast; the real defaults (4 s, 15 s) are in demo-agent.ts.
+      quietMs: opts.quietMs ?? 30,
+      maxWaitMs: opts.maxWaitMs ?? 300,
+      log: () => {},
+    },
     adminToken: ADMIN,
     settingsScope: scope,
   });
@@ -91,6 +102,8 @@ async function friendIn(base: string, roomId: string) {
   return {
     say: (body: string) => socket.send(JSON.stringify({ type: "send", body })),
     agentReplies: () => messages.filter((m) => m.kind === "agent").map((m) => m.body),
+    /** True once the server has stored and broadcast this message of mine. */
+    stored: (body: string) => messages.some((m) => m.kind === "human" && m.body === body),
   };
 }
 
@@ -206,7 +219,97 @@ describe("demo agent and owner switches", () => {
   });
 });
 
+describe("when to answer (ADR-0013 QST-WHEN-TO-ANSWER = D)", () => {
+  /** A stand-in model that records what each call was shown. */
+  function recordingModel(answer: (lastLine: string) => string = (l) => `echo: ${l}`) {
+    const calls: string[] = [];
+    const generateReply: GenerateReply = async (_system, conversation) => {
+      const shown = conversation.map((t) => t.content).join("\n");
+      calls.push(shown);
+      return answer(shown.split("\n").at(-1)!);
+    };
+    return { calls, generateReply };
+  }
+
+  it("answers a quick burst of messages once, having read all of them", async () => {
+    // Someone pasting a long text in two parts, or typing in short lines.
+    const model = recordingModel();
+    const { base } = await startServer({ generateReply: model.generateReply, quietMs: 800, maxWaitMs: 5_000 });
+    await admin(base, { demoAgent: true });
+    const friend = await friendIn(base, await createRoom(base));
+    for (const part of ["here's my project brief, part 1", "part 2: the deadline is friday", "what should I do first?"]) {
+      friend.say(part);
+      await waitFor(() => friend.stored(part));
+    }
+    await waitFor(() => friend.agentReplies().length === 1);
+    await settle(1_000);
+    expect(friend.agentReplies()).toHaveLength(1); // one reply, not three
+    expect(model.calls).toHaveLength(1);
+    expect(model.calls[0]).toContain("part 1");
+    expect(model.calls[0]).toContain("what should I do first?");
+  });
+
+  it("still answers a room that never goes quiet, after the longest wait", async () => {
+    // 3XIA00's concern: in a fast room the agent must not wait forever for a pause.
+    const { base } = await startServer({ quietMs: 1_000, maxWaitMs: 1_500 });
+    await admin(base, { demoAgent: true });
+    const friend = await friendIn(base, await createRoom(base));
+    let answeredWhileTalking = false;
+    for (let i = 0; i < 14; i++) {
+      friend.say(`quick line ${i}`);
+      await settle(250); // never 1 s of quiet
+      if (friend.agentReplies().length > 0) answeredWhileTalking = true;
+    }
+    expect(answeredWhileTalking).toBe(true);
+  });
+
+  it("posts nothing when the model answers [no reply], and answers the next message normally", async () => {
+    const model = recordingModel((last) => (last.includes("part 1 of 2") ? "[no reply]" : `echo: ${last}`));
+    const { app, base } = await startServer({ generateReply: model.generateReply });
+    await admin(base, { demoAgent: true });
+    const friend = await friendIn(base, await createRoom(base));
+
+    friend.say("part 1 of 2: my essay intro…");
+    await waitFor(() => model.calls.length === 1);
+    await app.demo!.idle();
+    expect(friend.agentReplies()).toEqual([]);
+
+    friend.say("part 2 of 2: and the conclusion. thoughts?");
+    await waitFor(() => friend.agentReplies().length === 1);
+    expect(model.calls[1]).toContain("part 1 of 2"); // the second call saw both parts
+    expect(friend.agentReplies()[0]).toContain("echo: Mina: part 2 of 2");
+  });
+});
+
 describe("Regression tests", () => {
+  it("answers a message sent while it was still writing the previous reply (the lost part 2)", async () => {
+    // Bug (found 2026-12-11 while writing ADR-0013, after the professor split a long context
+    // into two messages): a turn answered only if the room's newest message was a human's.
+    // If part 2 arrived while the model was writing its reply to part 1, the reply was posted
+    // after part 2, so the follow-up turn saw the agent's reply as newest and stopped. Part 2
+    // was never answered. Fixed: the agent remembers the newest message each reply had read
+    // (answeredThrough) and answers any human message after that.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const slowFirst: GenerateReply = async (system, conversation) => {
+      if (++calls === 1) await gate; // the model is "still writing" its first reply
+      return echo(system, conversation);
+    };
+    const { base } = await startServer({ generateReply: slowFirst });
+    await admin(base, { demoAgent: true });
+    const friend = await friendIn(base, await createRoom(base));
+
+    friend.say("part 1");
+    await waitFor(() => calls === 1);
+    friend.say("part 2");
+    await waitFor(() => friend.stored("part 2"));
+    release();
+
+    await waitFor(() => friend.agentReplies().length === 2);
+    expect(friend.agentReplies()[1]).toBe("echo: Mina: part 2");
+  });
+
   it("keeps the default cost caps when a setting is passed as undefined (cap silently off)", async () => {
     // Bug (found 2026-11-30 while building ADR-0009): defaults were applied as
     // `{ perRoomPerHour: 20, ...options }`. Passing `perRoomPerHour: undefined` (as any caller

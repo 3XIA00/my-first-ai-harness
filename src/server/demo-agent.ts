@@ -9,8 +9,13 @@
 //   - Never replies to agents (its own echo included), only to humans.
 //   - Caps: N replies per room per hour, M per day overall; one notice when a cap is hit.
 //   - Its first reply in a room tells visitors the per-room limit, once per room.
+//   - When to answer (ADR-0013 QST-WHEN-TO-ANSWER = D): it waits for a quiet moment (no new
+//     human message for `quietMs`), but never longer than `maxWaitMs` after the first
+//     unanswered one, so a fast room is never starved. Then one model call, which may answer
+//     or decline with "[no reply]". One turn at a time per room; messages that arrive while it
+//     is writing get a follow-up turn.
 import type { ChatMessage, Participant } from "../shared/protocol.ts";
-import { buildConversation } from "../agent/conversation.ts";
+import { buildConversation, isNoReply } from "../agent/conversation.ts";
 import { LlmError, type GenerateReply } from "../agent/llm.ts";
 import type { RoomService } from "./rooms.ts";
 import type { SettingsStore } from "./settings.ts";
@@ -23,13 +28,25 @@ export interface DemoAgentOptions {
   perRoomPerHour?: number;
   perDay?: number;
   historySize?: number;
+  /** ADR-0013: wait this long after the newest human message before answering… */
+  quietMs?: number;
+  /** …but never longer than this after the first message not yet answered. */
+  maxWaitMs?: number;
   log?: (line: string) => void;
 }
 
 interface RoomTurnState {
   running: boolean;
-  requested: boolean;
-  done: Promise<void>;
+  /** Pending quiet-moment timer, if a turn is scheduled. */
+  timer?: ReturnType<typeof setTimeout>;
+  /** When the oldest message not yet handled arrived (for the maxWaitMs ceiling). */
+  firstPendingAt?: number;
+  /**
+   * The newest message id the last completed reply had read. A reply covers what it read,
+   * not what was posted while it was being written (the lost-part-2 bug, ADR-0013).
+   * In memory only: after a restart, my own newest message stands in for it.
+   */
+  answeredThrough?: bigint;
 }
 
 export class DemoAgent {
@@ -52,6 +69,8 @@ export class DemoAgent {
       perRoomPerHour: options.perRoomPerHour ?? 20,
       perDay: options.perDay ?? 300,
       historySize: options.historySize ?? 50,
+      quietMs: options.quietMs ?? 4_000,
+      maxWaitMs: options.maxWaitMs ?? 15_000,
       log: options.log ?? ((l) => console.log(l)),
     };
   }
@@ -77,6 +96,11 @@ export class DemoAgent {
 
   stop(): void {
     for (const off of this.#unsubscribe.splice(0)) off();
+    // Drop scheduled (not yet started) turns, so nothing runs after shutdown.
+    for (const state of this.#turns.values()) {
+      clearTimeout(state.timer);
+      state.timer = undefined;
+    }
   }
 
   /** Replies sent today across all rooms (for the admin page). */
@@ -84,44 +108,62 @@ export class DemoAgent {
     return this.#rooms.countAgentMessages(this.name, startOfUtcDay());
   }
 
-  /** Resolves when no turn is running or queued in any room (tests, shutdown). */
+  /** Resolves when no turn is running or scheduled in any room (tests, shutdown). */
   async idle(): Promise<void> {
-    await Promise.all([...this.#turns.values()].map((t) => t.done));
+    const busy = () => [...this.#turns.values()].some((t) => t.running || t.timer !== undefined);
+    while (busy()) await new Promise((r) => setTimeout(r, 20));
   }
 
   // ---- turns ---------------------------------------------------------------------------
 
-  /** One turn at a time per room; messages during a turn cause exactly one more. */
+  /** A human spoke: (re)start the wait for a quiet moment, unless a turn is running. */
   #requestTurn(roomId: string) {
-    const state = this.#turns.get(roomId);
-    if (state?.running) {
-      state.requested = true;
-      return;
-    }
-    const next: RoomTurnState = { running: true, requested: false, done: Promise.resolve() };
-    this.#turns.set(roomId, next);
-    next.done = (async () => {
-      do {
-        next.requested = false;
-        await this.#turn(roomId).catch(this.#logError);
-      } while (next.requested);
-      next.running = false;
-    })();
+    let state = this.#turns.get(roomId);
+    if (!state) this.#turns.set(roomId, (state = { running: false }));
+    state.firstPendingAt ??= Date.now();
+    // While a turn runs, just note it: the turn's end schedules the next one.
+    if (!state.running) this.#schedule(roomId, state);
   }
 
-  async #turn(roomId: string): Promise<void> {
+  #schedule(roomId: string, state: RoomTurnState) {
+    clearTimeout(state.timer);
+    const ceiling = (state.firstPendingAt ?? Date.now()) + this.#o.maxWaitMs - Date.now();
+    const delay = Math.max(0, Math.min(this.#o.quietMs, ceiling));
+    state.timer = setTimeout(() => void this.#run(roomId, state), delay);
+  }
+
+  async #run(roomId: string, state: RoomTurnState) {
+    state.timer = undefined;
+    state.firstPendingAt = undefined;
+    state.running = true;
+    await this.#turn(roomId, state).catch(this.#logError);
+    state.running = false;
+    // Messages arrived while I was writing: wait for quiet again, then a follow-up turn.
+    if (state.firstPendingAt !== undefined) this.#schedule(roomId, state);
+  }
+
+  async #turn(roomId: string, state: RoomTurnState): Promise<void> {
     if (!this.#settings.get().demoAgent) return;
     const me = await this.#presence(roomId);
     if (!me) return;
 
     const history = await this.#rooms.history(roomId, this.#o.historySize);
-    const last = history.at(-1);
-    // Answer only if the newest message is a human's (my reply already covers earlier ones).
-    if (!last || last.kind !== "human") return;
+    const newest = history.at(-1);
+    // Answer only humans' messages that no earlier reply has read. Not "is the newest
+    // message a human's": a reply posted after part 2 arrived was written before it, so
+    // that rule left part 2 unanswered (ADR-0013, the lost-part-2 bug).
+    const mine = history.filter((m) => m.participantId === me.id).at(-1);
+    const answered = state.answeredThrough ?? (mine ? BigInt(mine.id) : 0n);
+    const unread = (m: ChatMessage) => m.kind === "human" && BigInt(m.id) > answered;
+    if (!history.some(unread)) return;
 
     if (!(await this.#withinLimits(roomId, me))) return;
 
-    const conversation = buildConversation(history, me.id, this.#o.historySize);
+    // Show the model the room as I experienced it: messages my last reply hadn't read come
+    // after that reply, even if they were stored before it. Otherwise the conversation would
+    // end with my own reply, which the model can't answer (and newer models reject).
+    const asExperienced = [...history.filter((m) => !unread(m)), ...history.filter(unread)];
+    const conversation = buildConversation(asExperienced, me.id, this.#o.historySize);
     if (conversation.length === 0) return;
     let reply: string;
     try {
@@ -129,6 +171,11 @@ export class DemoAgent {
     } catch (err) {
       const why = err instanceof LlmError ? `${err.kind}: ${err.message}` : (err as Error).message;
       this.#o.log(`demo agent: model call failed (${why}); not replying in ${roomId}`);
+      return;
+    }
+    state.answeredThrough = BigInt(newest!.id);
+    if (isNoReply(reply)) {
+      this.#o.log(`demo agent: chose not to reply in ${roomId}`);
       return;
     }
     // Re-check after the (slow) model call: the owner may have switched it off, or a real

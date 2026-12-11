@@ -159,7 +159,7 @@ describe("the message box (ADR-0013)", () => {
       ])
     ).rows;
 
-  it("attaches a .md file with the 📎 button and shows it in the chat, collapsed", async () => {
+  it("attaches a .md file with the paperclip button and shows it in the chat, collapsed", async () => {
     const { roomId, box } = await joined();
     const text = `# Brief\n${"Long context for the agent. ".repeat(300)}`; // ~8,400 characters
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -293,6 +293,21 @@ describe("room expiry label (ADR-0010)", () => {
 });
 
 describe("Regression tests", () => {
+  it("draws the attach button's paperclip itself, not with the 📎 emoji (Clippy on Windows)", async () => {
+    // Bug (reported by 3XIA00, 2026-12-11, screenshot attach_button.png): the button was the
+    // 📎 emoji, which Windows draws as Clippy, the Office assistant with eyes, not a plain
+    // paperclip; each system draws emoji differently. Fixed: an inline SVG paperclip that
+    // looks the same everywhere and takes the text color.
+    localStorage.clear();
+    await openRoomPage();
+    render(<App />);
+    fireEvent.change(screen.getByPlaceholderText("Your name"), { target: { value: "Mina" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Join" })));
+    const attach = await screen.findByRole("button", { name: "Attach a .txt or .md file" }, { timeout: 10_000 });
+    expect(attach.textContent).not.toContain("📎");
+    expect(attach.querySelector("svg path")).not.toBeNull();
+  });
+
   it("brings back an earlier identity in the room after using another name, by button or by typing it (QST-ROOM-IDENTITIES)", async () => {
     // Bug (reported by 3XIA00, 2026-12-04, screenshot same_id_but_different_side.png): joined
     // as "3XIA00" and wrote; reloaded and joined under a second name; reloaded and typed

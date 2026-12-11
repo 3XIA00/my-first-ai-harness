@@ -224,10 +224,15 @@ textarea {
 
 /* Attached files (ADR-0013): a chip before sending, a collapsed file in the chat. */
 button.attach {
+  display: inline-flex;
+  align-items: center;
   background: none;
-  color: var(--text);
+  color: var(--muted);
   padding: 8px 6px;
-  font-size: 18px;
+}
+
+button.attach:hover:not(:disabled) {
+  color: var(--text);
 }
 
 .attached {

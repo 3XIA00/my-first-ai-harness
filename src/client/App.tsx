@@ -179,6 +179,28 @@ function NamePrompt(props: {
 }
 
 /**
+ * The attach button's paperclip (ADR-0013). Drawn here rather than the 📎 emoji: Windows draws
+ * that emoji as Clippy, the old Office assistant with eyes (3XIA00, 2026-12-11), and every
+ * system draws it differently. Uses the text color, so it follows light and dark mode.
+ */
+function PaperclipIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M10.5 16V7a2 2 0 0 1 4 0v10a3.5 3.5 0 0 1-7 0V5.5a4.5 4.5 0 0 1 9 0V13" />
+    </svg>
+  );
+}
+
+/**
  * Top-right expiry label (ADR-0010 QST-EXPIRY-WHO = B): shows the site-wide setting; anyone in
  * the room can click it to keep the room forever, and click again to undo.
  */
@@ -464,7 +486,7 @@ function Chat({ roomId, displayName, resumeId }: { roomId: string; displayName: 
           title="Attach a .txt or .md file"
           aria-label="Attach a .txt or .md file"
         >
-          📎
+          <PaperclipIcon />
         </button>
         {/* Tell browsers this is chat text: with no hint, Chrome guessed it was a card field
             and offered saved credit cards (3XIA00, 2026-12-03). A multi-line box, so pasted

@@ -134,9 +134,12 @@ const name = process.env.DEMO_AGENT_NAME || `${process.env.AGENT_NAME || "Agent"
 const persona = (await readFile(fileURLToPath(new URL("./persona.md", import.meta.url)), "utf8")).replaceAll("{{name}}", name);
 const generate = openRouterReplier({ apiKey, model });
 
-console.log(`Live check: ${CASES.length} chats, model ${model}. This spends OpenRouter credit.\n`);
+// `npm run agent:check -- <words>` runs only the cases whose name contains them.
+const only = process.argv.slice(2).join(" ");
+const cases = only ? CASES.filter((c) => c.name.includes(only)) : CASES;
+console.log(`Live check: ${cases.length} chats, model ${model}. This spends OpenRouter credit.\n`);
 let flagged = 0;
-for (const c of CASES) {
+for (const c of cases) {
   const messages: ChatMessage[] = c.lines.map((l, i) => ({
     id: String(i + 1),
     roomId: "live-check",
@@ -174,4 +177,4 @@ for (const c of CASES) {
   for (const p of problems) console.log(`  PROBLEM: ${p}`);
   console.log(`  → ${declined ? "[no reply]" : reply.replaceAll("\n", "\n    ")}\n`);
 }
-console.log(`${CASES.length - flagged} of ${CASES.length} as expected. Read the replies too: "as expected" only checks the basics.`);
+console.log(`${cases.length - flagged} of ${cases.length} as expected. Read the replies too: "as expected" only checks the basics.`);

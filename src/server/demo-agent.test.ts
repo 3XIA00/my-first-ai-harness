@@ -44,7 +44,14 @@ const echo: GenerateReply = async (_system, conversation) =>
 
 /** A server with a demo agent; each test gets its own switches (scope) and demo name. */
 async function startServer(
-  opts: { scope?: string; perRoomPerHour?: number; generateReply?: GenerateReply; quietMs?: number; maxWaitMs?: number } = {},
+  opts: {
+    scope?: string;
+    perRoomPerHour?: number;
+    generateReply?: GenerateReply;
+    quietMs?: number;
+    maxWaitMs?: number;
+    budgetTokens?: number;
+  } = {},
 ) {
   const scope = opts.scope ?? `test-${randomUUID()}`;
   const demoName = `Demo-${scope.slice(-8)}`;
@@ -57,6 +64,7 @@ async function startServer(
       // Short waits keep tests fast; the real defaults (4 s, 15 s) are in demo-agent.ts.
       quietMs: opts.quietMs ?? 30,
       maxWaitMs: opts.maxWaitMs ?? 300,
+      budgetTokens: opts.budgetTokens,
       log: () => {},
     },
     adminToken: ADMIN,
@@ -278,6 +286,28 @@ describe("when to answer (ADR-0013 QST-WHEN-TO-ANSWER = D)", () => {
     await waitFor(() => friend.agentReplies().length === 1);
     expect(model.calls[1]).toContain("part 1 of 2"); // the second call saw both parts
     expect(friend.agentReplies()[0]).toContain("echo: Mina: part 2 of 2");
+  });
+});
+
+describe("reading budget (ADR-0013 QST-CONTEXT-RESEARCHED = B)", () => {
+  it("reads only the newest messages that fit the budget, and always the one being answered", async () => {
+    // Long pasted messages: the agent must read by size, not by message count.
+    const shown: string[] = [];
+    const model: GenerateReply = async (_system, conversation) => {
+      shown.push(conversation.map((t) => t.content).join("\n"));
+      return "ok";
+    };
+    const { base } = await startServer({ generateReply: model, budgetTokens: 1_500 });
+    await admin(base, { demoAgent: true });
+    const friend = await friendIn(base, await createRoom(base));
+    const page = (label: string) => `${label} ${"text ".repeat(700)}`; // about 900 tokens, under 4,000 characters
+
+    friend.say(page("OLD"));
+    await waitFor(() => friend.agentReplies().length === 1);
+    friend.say(page("NEW"));
+    await waitFor(() => friend.agentReplies().length === 2);
+    expect(shown[1]).toContain("NEW");
+    expect(shown[1]).not.toContain("OLD"); // fell outside the budget
   });
 });
 

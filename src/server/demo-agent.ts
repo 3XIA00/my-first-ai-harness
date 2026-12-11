@@ -15,7 +15,7 @@
 //     or decline with "[no reply]". One turn at a time per room; messages that arrive while it
 //     is writing get a follow-up turn.
 import type { ChatMessage, Participant } from "../shared/protocol.ts";
-import { buildConversation, isNoReply } from "../agent/conversation.ts";
+import { buildConversation, isNoReply, READING_BUDGET_TOKENS } from "../agent/conversation.ts";
 import { LlmError, type GenerateReply } from "../agent/llm.ts";
 import type { RoomService } from "./rooms.ts";
 import type { SettingsStore } from "./settings.ts";
@@ -27,7 +27,10 @@ export interface DemoAgentOptions {
   /** ADR-0009 QST-DEMO-CAPS = A */
   perRoomPerHour?: number;
   perDay?: number;
+  /** At most this many recent messages are fetched; of those, the budget decides. */
   historySize?: number;
+  /** ADR-0013 QST-CONTEXT-RESEARCHED: how much the agent reads per reply. */
+  budgetTokens?: number;
   /** ADR-0013: wait this long after the newest human message before answering… */
   quietMs?: number;
   /** …but never longer than this after the first message not yet answered. */
@@ -68,7 +71,8 @@ export class DemoAgent {
       ...options,
       perRoomPerHour: options.perRoomPerHour ?? 20,
       perDay: options.perDay ?? 300,
-      historySize: options.historySize ?? 50,
+      historySize: options.historySize ?? 200,
+      budgetTokens: options.budgetTokens ?? READING_BUDGET_TOKENS,
       quietMs: options.quietMs ?? 4_000,
       maxWaitMs: options.maxWaitMs ?? 15_000,
       log: options.log ?? ((l) => console.log(l)),
@@ -163,7 +167,7 @@ export class DemoAgent {
     // after that reply, even if they were stored before it. Otherwise the conversation would
     // end with my own reply, which the model can't answer (and newer models reject).
     const asExperienced = [...history.filter((m) => !unread(m)), ...history.filter(unread)];
-    const conversation = buildConversation(asExperienced, me.id, this.#o.historySize);
+    const conversation = buildConversation(asExperienced, me.id, this.#o.historySize, this.#o.budgetTokens);
     if (conversation.length === 0) return;
     let reply: string;
     try {

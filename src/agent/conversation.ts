@@ -22,19 +22,56 @@ export interface ConversationTurn {
   content: string;
 }
 
+/** How much the in-room agent reads per reply (ADR-0013 QST-CONTEXT-RESEARCHED = B). */
+export const READING_BUDGET_TOKENS = 60_000;
+
+/**
+ * A rough token count, good enough for a budget: about 4 characters per token for Latin
+ * text, but about 1 per character for Chinese, Japanese, emoji and other non-ASCII text, which
+ * tokenizes far more densely. Errs high, so the budget is never exceeded by much.
+ */
+export function estimateTokens(text: string): number {
+  let ascii = 0;
+  let other = 0;
+  for (const ch of text) {
+    if (ch.charCodeAt(0) < 128) ascii++;
+    else other++;
+  }
+  return Math.ceil(ascii / 4) + other;
+}
+
+/**
+ * The newest messages that fit in `budgetTokens`, oldest first. The newest message is always
+ * included whole, even alone over budget: it's the one being answered.
+ */
+export function withinBudget(messages: ChatMessage[], budgetTokens: number): ChatMessage[] {
+  let used = 0;
+  let start = messages.length;
+  while (start > 0) {
+    const m = messages[start - 1]!;
+    const cost = estimateTokens(m.displayName) + estimateTokens(m.body) + 4;
+    if (start < messages.length && used + cost > budgetTokens) break;
+    used += cost;
+    start--;
+  }
+  return messages.slice(start);
+}
+
 /**
  * Map room messages to model turns: my own messages are `assistant`; everyone else's are
  * `user`, written "Name: text" so the model knows who's speaking. Consecutive messages with
  * the same role are merged (two quick lines from a friend become one turn), because chat APIs
- * expect user and assistant turns to alternate. Only the last `windowSize` messages are used.
+ * expect user and assistant turns to alternate. Only the last `windowSize` messages are used,
+ * and of those, only the newest that fit `budgetTokens` (when given).
  */
 export function buildConversation(
   messages: ChatMessage[],
   myParticipantId: string,
   windowSize: number,
+  budgetTokens = Infinity,
 ): ConversationTurn[] {
   const turns: ConversationTurn[] = [];
-  for (const m of messages.slice(-windowSize)) {
+  for (const m of withinBudget(messages.slice(-windowSize), budgetTokens)) {
     const role = m.participantId === myParticipantId ? "assistant" : "user";
     const content = role === "assistant" ? m.body : `${m.displayName}: ${m.body}`;
     const last = turns.at(-1);

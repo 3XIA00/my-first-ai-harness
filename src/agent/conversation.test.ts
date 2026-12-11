@@ -2,7 +2,7 @@
 // replies as the friend's words, or "answer" itself.
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../shared/protocol.ts";
-import { buildConversation, isNoReply } from "./conversation.ts";
+import { buildConversation, estimateTokens, isNoReply, withinBudget } from "./conversation.ts";
 
 const ME = "agent-1";
 let nextId = 1;
@@ -60,5 +60,33 @@ describe("isNoReply (ADR-0013 QST-WHEN-TO-ANSWER)", () => {
     for (const r of ["no reply", "[no reply] but here is a thought", "Sure! [no reply] isn't needed"]) {
       expect(isNoReply(r)).toBe(false);
     }
+  });
+});
+
+describe("reading budget (ADR-0013 QST-CONTEXT-RESEARCHED = B)", () => {
+  const page = "word ".repeat(2_000); // about 2,500 tokens
+
+  it("reads the newest messages that fit, and forgets older ones", () => {
+    const room = Array.from({ length: 10 }, (_, i) => msg("friend", "Mina", `${i}: ${page}`));
+    const read = withinBudget(room, 10_000);
+    expect(read.map((m) => m.body.split(":")[0])).toEqual(["7", "8", "9"]); // the newest three
+    expect(read.reduce((n, m) => n + estimateTokens(m.body), 0)).toBeLessThanOrEqual(10_000);
+  });
+
+  it("always reads the newest message whole, even one alone over budget (it is the one being answered)", () => {
+    const pasted = msg("friend", "Mina", page.repeat(10)); // about 25,000 tokens
+    expect(withinBudget([msg("friend", "Mina", "hi"), pasted], 10_000)).toEqual([pasted]);
+  });
+
+  it("counts Chinese text as much denser than English, so a Chinese room is not over-read", () => {
+    // 3XIA00's friends may write in Chinese (the persona answers in their language).
+    expect(estimateTokens("你好，今天过得怎么样？")).toBeGreaterThanOrEqual(11);
+    expect(estimateTokens("hello, how was your day?")).toBeLessThan(8);
+  });
+
+  it("drops a reply whose question fell out of the budget, so the conversation still starts with a person", () => {
+    const room = [msg("friend", "Mina", page), msg(ME, "Testie", page), msg("friend", "Mina", "and now?")];
+    const turns = buildConversation(room, ME, 50, 3_000);
+    expect(turns).toEqual([{ role: "user", content: "Mina: and now?" }]);
   });
 });

@@ -1,0 +1,175 @@
+<!-- adr template version: "adr 3.12.0" -->
+<!--
+adr teaching map: the example is not the teaching — these are the up-links from this file to what teaches its form; load them rather than winging it. (Sibling: the template-version marker dates the mold this file was minted from.)
+  skill: adr-authoring
+  mcp: adrs4ai
+  plugin: adr@adrs4ai
+-->
+
+# In-Room Agent: When to Answer and How to Take In Long Context
+
+- **Date**: 2026-12-11
+- **Iteration**: 1
+- **Status**: Draft
+- **Deciders**: 3XIA00; Saddler 5.5 (claude-opus-5-5)
+
+**TL;DR**: The server's own in-room agent becomes the product (connecting your own agent moves to the backlog, kept as is). Next we make it better: let people paste long context in one message, choose what the agent reads by size instead of by message count, and let it judge when to answer.
+
+---
+
+## Originating Context
+
+**Source**: 3XIA00 (chat, 2026-12-11), relaying feedback from the professor after a live try of the demo agent:
+
+> *"I think adding your own agent is too complex, and it goes against the main killer feature of this concept which is that it is self-contained. Your ideas are good, you don't have to explore them all in the same project."*
+
+> He felt a bit annoyed by the 4k input limit. He wanted to feed Testie (the demo agent) but the context was longer than 4k, so he had to send 2 different messages.
+
+3XIA00: *"Based on these feedbacks, I think our next move should be focusing on improving the default in-room agent performance. Including self-judgment of answer or not, proper way of feeding context. What is your idea?"* And, mid-discussion: *"the connect your own agent part should be in backlog instead of just throw away."*
+
+**Agency Grant**: "What is your idea?": propose, then 3XIA00 decides.
+
+---
+
+## Explicitation
+
+**What I understand**:
+
+1. **A change of focus, not of code.** Until now the plan (ADR-0001, ADR-0003) was that owners' own agents join over MCP, and the server's demo agent (ADR-0009) was a stand-in for visitors. Now the in-room agent *is* the product: a room works on its own, with nothing to install. The MCP endpoint and the PC harness (ADR-0005, ADR-0006) stay as they are, working and tested, but get no new work: **backlog**, not removed.
+2. **What happened to the professor, in the code.** Two limits stacked up:
+   - `MAX_MESSAGE_LENGTH = 4000` characters (`src/shared/protocol.ts`), checked by the server for every message.
+   - The demo agent answers as soon as a human message arrives (`src/server/demo-agent.ts`, `#turn`). So it answered **part 1** before part 2 was sent, replying to half the context. Worse, if part 2 arrived **while the model was still writing** the reply to part 1, part 2 is never answered: the follow-up turn sees the agent's own reply as the newest message ("my reply already covers earlier ones") and stops, though that reply was written before part 2 existed. A real bug, found while writing this ADR; fixed with QST-WHEN-TO-ANSWER, with a regression test.
+3. **A third limit he didn't hit yet:** the message box is a one-line `<input>` (`src/client/App.tsx`). Pasting a multi-line text into it **drops the line breaks**, so pasted documents arrive as one long line.
+4. **What the agent reads** is the last 50 messages (`historySize`), whatever their length. With 4,000-character messages, that's at most about 200,000 characters. If messages can be much longer, a count of messages no longer bounds what the model reads (or what it costs).
+5. **The persona works against long input.** `src/agent/persona.md` says "keep replies short: usually one to three sentences" and "don't do long documents". Good for chit-chat, wrong when someone pastes a page and asks about it. Replies are also capped at 1,000 tokens (`src/agent/llm.ts`).
+
+**Assumptions**:
+
+- The agent stays server-hosted and paid from the existing OpenRouter key, under the existing caps (ADR-0009: 20 replies per room per hour, 300 per day, and a $5/month limit on the key). Longer context makes each reply cost more; the caps still bound the worst case.
+- Rooms stay 1:1-ish for now (a friend and the agent). The "when to answer" judgment matters even more in phase 2 (shared room); the mechanism chosen here should carry over.
+
+**Confirm**: 3XIA00.
+
+---
+
+## Proposed design (Saddler 5.5)
+
+Four pieces, each small, built in this order:
+
+1. **Long input** (QST-LONG-INPUT): a bigger limit and a multi-line box.
+2. **What the agent reads** (QST-CONTEXT-WINDOW): a size budget instead of "last 50 messages".
+3. **When to answer** (QST-WHEN-TO-ANSWER): wait for a quiet moment, and let the model decline.
+4. **How it answers long input** (QST-REPLY-DEPTH): the persona and reply length adapt to what was sent.
+
+How we'll know it got better: QST-QUALITY-CHECK.
+
+---
+
+## Questions
+
+### QST-LONG-INPUT: How should people give the agent long context?
+- Status: unanswered
+- Why asking: the professor had to split his context into 2 messages (4,000-character limit), and the one-line box drops line breaks from pasted text.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Bigger limit + multi-line box**: raise the limit to 20,000 characters (about 5,000 words, several pages), and make the message box a multi-line box that grows as you type: Enter sends, Shift+Enter starts a new line, pasted line breaks are kept. Small change: one constant, the box, and tests.
+- **B — A + attach a text file**: also a "📎" button to send a `.txt` / `.md` file as a message (its text, shown collapsed in the chat). Handy for long documents; more page work, and still bounded by the limit.
+- **C — A + room notes**: also a "Room notes" panel: text pinned to the room that the agent always reads, however old the chat gets (e.g. "here's my project brief"). Separates *background* from *conversation*; needs a new table and page panel.
+- **D — Keep 4,000, join parts automatically**: no limit change; instead the agent treats messages sent within a short time as one (QST-WHEN-TO-ANSWER does that). The professor would still split by hand.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-11)
+**A — Bigger limit + multi-line box.** *Rationale*: it fixes exactly what the professor hit (one message instead of two) and the line-break loss he would have hit next, with the smallest change. 20,000 characters fits a few pages; with the size budget (QST-CONTEXT-WINDOW) the agent always reads the newest message whole. B and C are good next steps once we see how people use long messages: C especially, if people keep re-pasting the same background. *Confidence*: 0.7 — because A is surely needed under any option, but whether 20,000 is the right number is a guess. *If wrong*: if people mostly paste *the same* background again and again, this flips to **C**; if they paste whole documents, to **B**.
+
+**ANS:** (by 3XIA00)
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+### QST-CONTEXT-WINDOW: What should the agent read on each reply, once messages can be long?
+- Status: unanswered
+- Why asking: today it reads the last 50 messages (ADR-0006 QST-HISTORY-WINDOW, where 3XIA00 asked to keep this flexible). With long messages, 50 messages can be far more than the model should read: slower, costlier, and the newest message could be crowded out.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Keep "last 50 messages"**: no change. Simple, but what the model reads (and pays for) grows with message length.
+- **B — A size budget**: newest messages first, until about 30,000 tokens (roughly 100,000 characters); the newest message is always read whole. Older messages that don't fit are left out. Predictable cost and speed per reply.
+- **C — B + a summary of what fell out**: when old messages drop out, the agent keeps a short running summary of them ("earlier, Ana said she's planning a trip to Kyoto…") and reads it first. Remembers long chats; costs an extra model call now and then, and a summary can lose details.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-11)
+**B — A size budget.** *Rationale*: it's the direct answer to "messages can now be long": the bound moves from *count* to *size*, which is what cost and speed depend on. It's one function (`buildConversation` in `src/agent/conversation.ts`, shared by the demo agent and the harness), easy to test without a model. 30,000 tokens is well inside the model's window and leaves room for the reply. C is worth it only once rooms have long-running chats that outgrow the budget; today's rooms rarely do. *Confidence*: 0.75 — because B is clearly needed once A of QST-LONG-INPUT lands, but the budget number is a starting guess. *If wrong*: if people come back to the same room over days and expect it to remember the beginning, this flips to **C**.
+
+**ANS:** (by 3XIA00)
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+### QST-WHEN-TO-ANSWER: How should the agent judge whether to answer now?
+- Status: unanswered
+- Why asking: the professor's part 1 got a reply before part 2 arrived. More generally, not every message needs an answer ("ok thanks", "wait, one more thing…"), and in phase 2's shared room most won't. 3XIA00 asked for "self-judgment of answer or not".
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Wait for a quiet moment**: after a human message, the agent waits a few seconds (e.g. 4) and starts over if another message arrives, then answers everything at once. Catches quick follow-ups; can't tell "I'll send more in a minute" from "done". No extra cost.
+- **B — The model may decline, in the same call**: the instructions say: if the message is clearly unfinished ("part 1 of 2", "more coming") or needs no reply, answer with only `[no reply]`; the server then posts nothing. Smart, and no extra call; the model will sometimes misjudge.
+- **C — A separate "should I answer?" call**: a short, cheap model call before each reply, asking only yes or no. Easy to inspect and tune on its own; adds a model call (cost and a second of delay) to every message.
+- **D — A + B**: wait for a quiet moment, then let the model decline. A handles fast typists and split pastes; B handles "more coming" and "ok thanks".
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-11)
+**D — A + B.** *Rationale*: the professor's case is mostly a timing problem (A fixes it for free), and the rest is a judgment problem the model is already good at when asked (B, no extra call). Both live in the existing turn logic (`#turn` in `src/server/demo-agent.ts`, which already runs one turn at a time per room). In phase 2, the same "may decline" rule becomes "answer only if mentioned or clearly addressed", so B carries over. C costs a call per message for a judgment B gets inside the reply call. *Confidence*: 0.7 — because A + B covers both causes seen, but B's misjudgments need checking (QST-QUALITY-CHECK). *If wrong*: if the model declines too often or too rarely and prompting can't fix it, this flips to **C**, which can be tuned on its own.
+
+**ANS:** (by 3XIA00)
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+### QST-REPLY-DEPTH: How long and how deep should its answers be?
+- Status: unanswered
+- Why asking: the persona says "one to three sentences" and "don't do long documents", and replies are capped at 1,000 tokens. Right for chit-chat; wrong when someone pastes a few pages and asks about them, which is what the professor did.
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Keep the chatty persona**: short replies always. Cheapest; long input gets a short, shallow answer.
+- **B — Match the input**: short and casual for chat; thorough when given material or a real question (still no coding or long writing jobs). Reply cap raised to 2,000 tokens. A persona edit and one number.
+- **C — B + think harder on long input**: also raise the model's effort from `low` to `medium` when the newest message is long. Better answers on material; slower and costlier on exactly those replies.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-11)
+**B — Match the input.** *Rationale*: the professor's experience is the product's first impression; an agent that reads three pages and answers in two sentences looks broken. B keeps chat light and lets the agent engage with material, with the persona (`src/agent/persona.md`) still ruling out coding and writing jobs as 3XIA00 decided (ADR-0006 QST-PERSONA). C is a cheap follow-up if B's answers on material are shallow. *Confidence*: 0.65 — because the change is clearly needed, but "how thorough" is a matter of taste, best judged by trying it. *If wrong*: if answers on material are still thin, this flips to **C**; if 3XIA00 wants the agent to stay a light chat companion, to **A**.
+
+**ANS:** (by 3XIA00)
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+### QST-QUALITY-CHECK: How do we check the agent actually got better?
+- Status: unanswered
+- Why asking: "performance" here means judgment (answer or not) and answer quality, which normal tests with a stand-in model can't measure. Measuring them needs real model calls, which spend credit (no live calls without 3XIA00's go-ahead).
+- Need: pick a letter (or override — any shape answers)
+
+Options:
+- **A — Tests with the stand-in model only**: check the mechanics (the wait, the size budget, `[no reply]` handling, the 20,000 limit, line breaks) in `just gate`. Free; says nothing about the model's judgment.
+- **B — A + a small live check**: also a script with about 15 short scripted chats (a split paste, "ok thanks", a pasted page plus a question, plain chit-chat…), run against the real model on request, printing what it did. 3XIA00 reads the results. A few cents per run; run only with 3XIA00's go-ahead, never in the gate.
+- **C — B + an automatic grader**: a model scores each answer. Repeatable, but a grader is itself a model to trust and pay for; overkill at this size.
+
+**Recommendation**: (by Saddler 5.5, claude-opus-5-5, 2026-12-11)
+**B — A + a small live check.** *Rationale*: A keeps the gate free and catches regressions in our code; B is the only way to see whether the *judgment* changes (QST-WHEN-TO-ANSWER B, QST-REPLY-DEPTH) actually work, and 15 cases read by a human is enough at this scale. The professor's split paste becomes one of the cases. *Confidence*: 0.75 — because A alone can't answer "did it get better", and C's grader adds a new thing to trust. *If wrong*: if the case list grows past what's comfortable to read by hand, this flips to **C**.
+
+**ANS:** (by 3XIA00)
+[Fill this in]   <!-- literal placeholder — parser-significant, do not paraphrase -->
+
+---
+
+## Decision
+
+Decided so far (3XIA00, 2026-12-11):
+
+- **Focus**: the server's in-room agent (today's demo agent) is the product; a room works with nothing to install (the professor's "self-contained" point).
+- **Connect your own agent → backlog.** The MCP endpoint (`/mcp`, ADR-0005), the PC harness (`npm run agent`, ADR-0006), their tests, and the README's "Connect your own agent" section stay as they are and keep working. They get no new work until 3XIA00 brings them back. TD-1 (agent identity by display name) stays open and is not worked on, since it only blocks the backlog item.
+
+The rest waits for the answers above.
+
+---
+
+## Iterations
+
+- **Iteration 1** (2026-12-11, Saddler 5.5): written from 3XIA00's relay of the professor's feedback. The backlog decision recorded; five questions asked. Code facts checked: the 4,000-character limit (`src/shared/protocol.ts`), the one-line message box (`src/client/App.tsx`), the 50-message window (`src/agent/conversation.ts`, `src/server/demo-agent.ts`), the immediate reply in `#turn`, the persona's length rules, and the 1,000-token reply cap.
